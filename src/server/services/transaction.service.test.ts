@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { expect, test } from '@jest/globals';
 import { loadSource } from '../../../tests/helpers/load-source';
 import type { PreparedTransaction } from '@/server/repositories/transaction.repository';
+import { MAX_TRANSACTION_AMOUNT } from '@/models/transaction';
 const productId = '11111111-1111-4111-8111-111111111111';
-let products = [{ id: productId, name: 'Historical name', price: 10000 }];
+let products = [{ id: productId, name: 'Historical name', price: 10000, stock: 2 }];
 let prepared: PreparedTransaction;
 let query: unknown;
 const repository = {
@@ -24,6 +25,7 @@ const service = loadSource<typeof import('@/server/services/transaction.service'
   'src/server/services/transaction.service.ts',
   {
     'server-only': {},
+    '@/models/transaction': { MAX_TRANSACTION_AMOUNT },
     '@/utils/api': loadSource<typeof import('@/utils/api')>('src/utils/api.ts'),
     '@/server/repositories/transaction.repository': repository,
   },
@@ -35,6 +37,11 @@ const payload = () => ({
   paymentMethod: 'cash',
   paidAmount: 25000,
   userId: 'forged',
+});
+const checkout = () => ({
+  ...payload(),
+  idempotencyKey: '22222222-2222-4222-8222-222222222222',
+  items: [{ productId, quantity: 2, expectedPrice: 10000 }],
 });
 
 test('uses database snapshots and server totals, with authenticated cashier identity', async () => {
@@ -85,6 +92,20 @@ test('QRIS requires exact payment and returns zero change', async () => {
   await assert.rejects(service.createTransaction({ ...payload(), paymentMethod: 'qris' }, cashier), /equal/);
   const result = await service.createTransaction({ ...payload(), paymentMethod: 'qris', paidAmount: 20000 }, cashier);
   expect(result.changeAmount).toBe(0);
+});
+
+test('cash checkout validates the key, integer tender, and per-item expected price', async () => {
+  for (const paidAmount of [-1, 10.25, '25000', MAX_TRANSACTION_AMOUNT + 1]) {
+    await assert.rejects(service.createTransaction({ ...checkout(), paidAmount }, cashier), /paidAmount/);
+  }
+  await assert.rejects(service.createTransaction({ ...checkout(), idempotencyKey: 'invalid' }, cashier), /UUID/);
+  await assert.rejects(service.createTransaction({ ...checkout(), idempotencyKey: undefined }, cashier), /required/);
+  await assert.rejects(service.createTransaction({ ...checkout(), paymentMethod: 'qris' }, cashier), /cash/);
+  await assert.rejects(
+    service.createTransaction({ ...checkout(), items: [{ productId, quantity: 2 }] }, cashier),
+    /expectedPrice/,
+  );
+  expect(await service.createTransaction(checkout(), cashier)).toMatchObject({ total: 20000, changeAmount: 5000 });
 });
 
 test('validates pagination and forwards existing search parameters', async () => {

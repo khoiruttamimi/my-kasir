@@ -31,7 +31,7 @@ const product = {
   code: '00123',
   price: 12000,
   category: 'Minuman',
-  stock: 0,
+  stock: 10,
   createdAt: '',
   updatedAt: '',
 };
@@ -67,7 +67,7 @@ afterEach(() => {
 
 function mountDashboard() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-  catalog.mockResolvedValue({ data: [product], pagination: { page: 1, limit: 24, total: 1, totalPages: 1 } });
+  catalog.mockResolvedValue({ data: [product], pagination: { page: 1, limit: 10, total: 1, totalPages: 1 } });
   const tree = () => (
     <QueryClientProvider client={client}>
       <App>
@@ -108,7 +108,7 @@ test('focus mode preserves the same workspace and restores the prior dashboard s
   const card = await chooseSearch('Kopi');
   fireEvent.click(card);
   fireEvent.click(cart().getByRole('button', { name: 'Tambah jumlah Kopi' }));
-  expect(cart().getByText(/^Rp\s*24\.000$/)).toBeInTheDocument();
+  expect(cart().getByText(/^Rp\s*24\.000$/, { selector: 'dd strong' })).toBeInTheDocument();
 
   const toggle = screen.getByRole('button', { name: 'Layar penuh' });
   toggle.focus();
@@ -120,7 +120,7 @@ test('focus mode preserves the same workspace and restores the prior dashboard s
   expect(searchInput()).toBe(search);
   expect(search).toHaveValue('Kopi');
   expect(screen.getByRole('button', { name: /^Kopi.*00123/ })).toBe(card);
-  expect(cart().getByText(/^Rp\s*24\.000$/)).toBeInTheDocument();
+  expect(cart().getByText(/^Rp\s*24\.000$/, { selector: 'dd strong' })).toBeInTheDocument();
   expect(screen.getByText('2 item')).toBeInTheDocument();
 
   await act(async () => fireEvent.click(toggle));
@@ -151,6 +151,8 @@ test('opening and closing the sidebar at 375 px keeps the cashier mounted and al
   expect(screen.getByRole('button', { name: 'Keluar layar penuh' })).toBeEnabled();
   fireEvent.click(screen.getByRole('button', { name: /Lihat keranjang/ }));
   expect(screen.getByRole('heading', { name: 'Keranjang' })).toHaveFocus();
+  fireEvent.click(screen.getByRole('button', { name: 'Ke pencarian produk' }));
+  expect(search).toHaveFocus();
   fireEvent.click(cart().getByRole('button', { name: 'Tambah jumlah Kopi' }));
   expect(screen.getByText('2 item')).toBeInTheDocument();
 });

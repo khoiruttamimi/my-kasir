@@ -46,6 +46,19 @@ POST `/api/products/generate-code` has no parameters and returns `{ code: string
 Authentication and handled failures also carry no-store. Generation mutation does not invalidate
 Product caches; successful create/edit does. Missing sessions return the existing 401 response.
 
+The cashier catalog shows up to 10 products per page and displays stock on each
+card. Cards with zero stock are disabled. An exact barcode lookup that finds a
+product with zero stock shows a warning and leaves the cart quantity untouched.
+The cart supports editing quantities directly, committing on Enter or blur. It
+caps increases at its known stock, with a warning beside a capped line. Exact
+scans refresh that limit. Checkout rechecks stock against the
+database and updates the cart limit on a stock conflict while preserving the
+requested quantity.
+
+The cashier toolbar can return focus to the product search for the next scan.
+On narrow screens it also provides a shortcut to the cart. On wider screens
+the catalog and checkout are shown side by side.
+
 | Status | Message / action |
 | --- | --- |
 | 400 | Product Code is required / must be a string / must contain 1–100 letters or digits. |

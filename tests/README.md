@@ -33,3 +33,22 @@ Its generic export type is a boundary for dynamically evaluated modules, not run
 The existing Product form harness simulates hooks and element trees; it does not render a real browser or Ant Design.
 These checks do not prove live Neon constraints, transaction rollback/concurrency, real authentication,
 or browser behavior. No migration, seed, or import is executed by this suite.
+
+## Cash checkout PostgreSQL integration
+
+Provision a disposable Neon branch or PostgreSQL database with the reviewed
+Drizzle migrations applied as a separate step. Set the explicit test connection
+and run:
+
+```sh
+MYKASIR_CHECKOUT_TEST_DATABASE_URL="$DISPOSABLE_DATABASE_URL" \
+  pnpm test --runInBand --runTestsByPath tests/cash-checkout.integration.test.ts
+```
+
+The suite inserts and cleans up its own fixture products and transactions. It is
+skipped unless `MYKASIR_CHECKOUT_TEST_DATABASE_URL` is set. For a loopback
+PostgreSQL instance exposed through a local WebSocket-to-TCP bridge, also set
+`MYKASIR_CHECKOUT_TEST_WS_PROXY` to the bridge's `host:port`. The suite exercises
+the real transaction service, repository, and PostgreSQL statements, including
+transactions on independent connections. Authentication and UI behavior are
+covered separately by the route contract and jsdom suites.

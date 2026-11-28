@@ -4,6 +4,8 @@ Transaction now follows API → service → repository → Drizzle → Neon. Pro
 HTTP connection and soft-delete behavior are unchanged. Transaction creation uses
 an operation-scoped Neon WebSocket pool with the same `DATABASE_URL` because it
 requires an interactive transaction. The pool closes after commit or rollback.
+Next.js loads `ws` as an external server package so the WebSocket client can
+fall back to JavaScript when its optional native `bufferutil` module is absent.
 
 ## Apply after SQL review
 
@@ -13,9 +15,16 @@ Review `drizzle/0002_ambiguous_ronan.sql` and the subsequent invoice-counter mig
 pnpm db:migrate
 ```
 
-No database migration or database writes were run during implementation. Older
-migration files were not changed. Verify the existing Product migrations are
-already recorded in the target database before applying pending migrations.
+Verify the existing Product migrations are already recorded in the target
+database before applying pending migrations.
+
+Before deploying cash checkout, review `drizzle/0007_cash_checkout.sql` and
+apply the pending migrations. The migration adds nullable transaction request
+metadata and a unique constraint on `(user_id, idempotency_key)`. Transactions
+created previously have null metadata and retain their invoices. The migration
+also enforces `products.stock >= 0`. Before applying it, check for existing rows
+with `SELECT id, stock FROM products WHERE stock < 0;` and reconcile any negative
+values against inventory records.
 
 The new tables are `transactions` and `transaction_items`. Both use generated
 UUID primary keys. Items reference both transactions and products with
@@ -66,8 +75,49 @@ prices, subtotals, totals, invoice numbers, and cashier fields are ignored.
 Products must be active and each product may appear only once. Quantities and
 money must be integers within PostgreSQL's integer range. Cash must cover the
 total; QRIS must equal the total. The server generates a unique invoice using
-`INV-YYYYMMDD-000001` (date in Asia/Jakarta, global PostgreSQL sequence). No stock mutation, discounts, taxes, update, or deletion were
-added because the existing Transaction feature had no such behavior.
+`INV-YYYYMMDD-000001` (date in Asia/Jakarta, global PostgreSQL sequence). This
+legacy creation contract leaves stock unchanged and is used by the development seed.
+
+### Cashier cash checkout
+
+On wide screens the catalog scrolls within its panel so its top edge stays
+aligned with the cart. The cart list scrolls when it fills the space above the
+total and Pay button.
+Edge shadows show where more items are available above or below the visible list.
+Adding a product from the catalog or scanner scrolls the list to the bottom.
+On very short viewports the cart can use the page scroll. The Pay button opens a
+cash payment dialog with the total, exact cash, and up to four distinct amounts
+above the cart total. The first amount above the total fills the tender field by
+default, with exact cash as the fallback when there is no higher option. The
+selected amount stays highlighted. Closing the dialog preserves manual input and
+selections. Starting a new sale from the receipt returns focus to product search.
+
+The cashier sends a UUID `idempotencyKey` and the displayed `expectedPrice` for
+each item to the same authenticated endpoint.
+
+```json
+{
+  "idempotencyKey": "3d563fc9-b38f-447e-baa0-08c767ff7dc7",
+  "items": [{ "productId": "existing-product-uuid", "quantity": 2, "expectedPrice": 10000 }],
+  "paymentMethod": "cash",
+  "paidAmount": 25000
+}
+```
+
+The server locks active products in ID order, checks all prices and stock
+against the locked rows, calculates the total from those prices, and updates
+stock and inserts the receipt and item snapshots in one transaction. A successful
+request returns the existing Transaction body with HTTP 201. Replaying the same
+request and cashier-scoped key returns that receipt, including after subsequent
+product edits. Changed prices, insufficient stock, unavailable products, and a
+committed key reused with a different request return HTTP 409 with a `message`
+and a `details.code`. Price conflicts include current `price` by product ID.
+Stock conflicts include `availableStock` by product ID.
+
+While the cashier page is open, a timeout, failed connection, or uncertain
+server response keeps the payment and cart locked for a retry with the same key.
+If the page is reloaded or closed before confirmation, check transaction history
+before charging again. The cart and pending request are held in page memory.
 
 List/detail responses retain the existing Transaction model, including nested
 items without internal item IDs or foreign-key metadata. Search remains a
@@ -88,5 +138,6 @@ Service tests mock the repository and cover snapshots, authoritative totals,
 invalid/inactive products, quantity and overflow validation, payment validation,
 and pagination. After applying SQL to a test database, verify creation and
 rollback, foreign-key rejection of hard deletes, pagination/search, and history
-after Product edits/soft deletes. Live Neon integration was intentionally not
-run during this implementation.
+after Product edits/soft deletes. The cash checkout PostgreSQL integration suite
+covers duplicate receipts, competing carts, price and stock conflicts, and rollback
+after a failed detail insert. See [the test instructions](../tests/README.md).

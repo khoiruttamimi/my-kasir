@@ -18,13 +18,13 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  padding: clamp(8px, 1.2vw, 12px);
+  padding: clamp(10px, 1.4vw, 16px) clamp(12px, 2vw, 26px) 16px;
+  background: #f2f5ef;
 }
 
 .cashierPanel {
   min-width: 0;
   min-height: 100%;
-  padding: clamp(8px, 1.7vw, 24px);
 }
 
 @media (max-width: 575px) {

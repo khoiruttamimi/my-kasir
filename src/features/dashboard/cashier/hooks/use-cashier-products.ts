@@ -3,7 +3,7 @@ import { getProducts } from '@/features/dashboard/products/api/product.api';
 import type { Pagination } from '@/models/pagination';
 import type { Product } from '@/models/product';
 
-export type CashierProduct = Pick<Product, 'id' | 'name' | 'price' | 'code'>;
+export type CashierProduct = Pick<Product, 'id' | 'name' | 'price' | 'code' | 'stock'>;
 
 const SCAN_TIMEOUT_MS = 10_000;
 
@@ -24,7 +24,8 @@ function isCashierProduct(value: unknown): value is CashierProduct {
     value.id.length > 0 &&
     typeof value.name === 'string' &&
     (value.code === null || typeof value.code === 'string') &&
-    isNonNegativeInteger(value.price)
+    isNonNegativeInteger(value.price) &&
+    isNonNegativeInteger(value.stock)
   );
 }
 

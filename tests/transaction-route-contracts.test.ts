@@ -1,5 +1,6 @@
 import { expect, test } from '@jest/globals';
 import { NextRequest } from 'next/server';
+import { MAX_TRANSACTION_AMOUNT } from '@/models/transaction';
 import type { PreparedTransaction } from '@/server/repositories/transaction.repository';
 import { loadSource } from './helpers/load-source';
 import { ApiError, jsonRequest, routeFixture } from './helpers/route-fixture';
@@ -7,7 +8,7 @@ import { ApiError, jsonRequest, routeFixture } from './helpers/route-fixture';
 const id = '11111111-1111-4111-8111-111111111111';
 const productId = '22222222-2222-4222-8222-222222222222';
 const url = 'http://localhost/api/transactions';
-const products = [{ id: productId, name: 'Tea', price: 10000 }];
+const products = [{ id: productId, name: 'Tea', price: 10000, stock: 2 }];
 const payload = {
   items: [{ productId, quantity: 2, price: 1, productName: 'Forged' }],
   paymentMethod: 'cash',
@@ -35,6 +36,7 @@ function setup() {
     'src/server/services/transaction.service.ts',
     {
       'server-only': {},
+      '@/models/transaction': { MAX_TRANSACTION_AMOUNT },
       '@/utils/api': { ApiError },
       '@/server/repositories/transaction.repository': {
         findTransactions: async (params: { page: number; limit: number; search: string }) => {
@@ -144,4 +146,29 @@ test('Transaction routes return validation errors without inserts and distinguis
   );
   expect(qris.status).toBe(201);
   expect((await qris.json()).changeAmount).toBe(0);
+});
+
+test('checkout exposes authoritative price and stock conflicts through the authenticated route', async () => {
+  const h = setup();
+  const checkout = {
+    ...payload,
+    idempotencyKey: id,
+    items: [{ productId, quantity: 3, expectedPrice: 9000 }],
+    paidAmount: 50000,
+  };
+  const price = await h.collection.POST(jsonRequest(url, 'POST', checkout), undefined);
+  expect(price.status).toBe(409);
+  expect(await price.json()).toEqual({
+    message: 'Product prices changed',
+    details: { code: 'PRICE_CHANGED', products: [{ productId, price: 10000 }] },
+  });
+
+  checkout.items[0].expectedPrice = 10000;
+  const stock = await h.collection.POST(jsonRequest(url, 'POST', checkout), undefined);
+  expect(stock.status).toBe(409);
+  expect(await stock.json()).toEqual({
+    message: 'Insufficient product stock',
+    details: { code: 'INSUFFICIENT_STOCK', products: [{ productId, availableStock: 2 }] },
+  });
+  expect(h.calls).toBe(0);
 });

@@ -51,6 +51,7 @@ export const products = pgTable(
   (table) => [
     uniqueIndex('products_code_unique').on(sql`lower(${table.code})`),
     check('products_code_format_check', sql`${table.code} is null or ${table.code} ~ '^[A-Za-z0-9]{1,100}$'`),
+    check('products_stock_nonnegative_check', sql`${table.stock} >= 0`),
   ],
 );
 
@@ -82,11 +83,18 @@ export const transactions = pgTable(
     // Preserve legacy and development cashier IDs alongside historical name snapshots.
     userId: varchar('user_id', { length: 255 }).notNull(),
     userName: varchar('user_name', { length: 255 }).notNull(),
+    idempotencyKey: uuid('idempotency_key'),
+    requestHash: varchar('request_hash', { length: 64 }),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
     deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'string' }),
   },
   (table) => [
     index('transactions_created_at_idx').on(table.createdAt),
+    unique('transactions_user_idempotency_key_unique').on(table.userId, table.idempotencyKey),
+    check(
+      'transactions_idempotency_fields_check',
+      sql`(${table.idempotencyKey} is null) = (${table.requestHash} is null)`,
+    ),
     check('transactions_payment_method_check', sql`${table.paymentMethod} in ('cash', 'qris')`),
     check(
       'transactions_amounts_check',

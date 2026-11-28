@@ -140,7 +140,7 @@ export default function DashboardLayout({ children }: Readonly<{ children: React
             className={isCashier ? styles.cashierPanel : undefined}
             style={
               isCashier
-                ? { background: colorBgContainer, borderRadius: borderRadiusLG }
+                ? undefined
                 : {
                     padding: 24,
                     background: colorBgContainer,

@@ -6,7 +6,7 @@ export async function apiResponse(operation: () => Promise<Response>) {
     return await operation();
   } catch (error) {
     if (error instanceof ApiError) {
-      return NextResponse.json({ message: error.message }, { status: error.status });
+      return NextResponse.json({ message: error.message, details: error.details }, { status: error.status });
     }
     throw error;
   }

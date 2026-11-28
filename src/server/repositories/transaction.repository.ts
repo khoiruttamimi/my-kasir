@@ -1,16 +1,18 @@
 import 'server-only';
 
-import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
-import type { Transaction, TransactionItem } from '@/models/transaction';
+import { and, asc, desc, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
+import type { CheckoutConflict, Transaction, TransactionItem } from '@/models/transaction';
 import { db } from '@/server/db';
 import { withTransactionDatabase } from '@/server/db/transaction';
 import { products, transactions, transactionItems } from '@/server/db/schema';
+import { ApiError } from '@/utils/api';
 
 type TransactionRow = typeof transactions.$inferSelect;
 type ItemRow = typeof transactionItems.$inferSelect;
 type ProductRow = typeof products.$inferSelect;
 export type TransactionInsert = Omit<typeof transactions.$inferInsert, 'id' | 'createdAt' | 'deletedAt'>;
 export type PreparedTransaction = { transaction: TransactionInsert; items: TransactionItem[] };
+type CheckoutIdentity = { key: string; userId: string; requestHash: string };
 
 function toTransaction(row: TransactionRow, items: ItemRow[]): Transaction {
   return {
@@ -95,29 +97,70 @@ export async function findTransactionById(id: string) {
 export async function insertTransactionWithItems(
   productIds: string[],
   prepare: (currentProducts: ProductRow[]) => PreparedTransaction,
+  checkout?: CheckoutIdentity,
 ) {
   return withTransactionDatabase((database) =>
-    database.transaction(async (tx) => {
-      // SHARE blocks concurrent price/name updates and soft deletes until snapshots commit.
-      const currentProducts = await tx
-        .select()
-        .from(products)
-        .where(and(inArray(products.id, productIds), isNull(products.deletedAt)))
-        .orderBy(asc(products.id))
-        .for('share');
-      const prepared = prepare(currentProducts);
-      const [transaction] = await tx.insert(transactions).values(prepared.transaction).returning();
-      const items = await tx
-        .insert(transactionItems)
-        .values(
-          prepared.items.map((item, position) => ({
-            ...item,
-            transactionId: transaction.id,
-            position,
-          })),
-        )
-        .returning();
-      return toTransaction(transaction, items);
-    }),
+    database.transaction(
+      async (tx) => {
+        if (checkout) {
+          // Serialize retries before reading the receipt or taking any product locks.
+          const scope = JSON.stringify([checkout.userId, checkout.key]);
+          await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${scope}, 0))`);
+          const [previous] = await tx
+            .select()
+            .from(transactions)
+            .where(and(eq(transactions.userId, checkout.userId), eq(transactions.idempotencyKey, checkout.key)))
+            .limit(1);
+          if (previous) {
+            if (previous.requestHash !== checkout.requestHash) {
+              throw new ApiError('Checkout key already used with a different request', 409, {
+                code: 'IDEMPOTENCY_CONFLICT',
+              } satisfies CheckoutConflict);
+            }
+            const items = await tx
+              .select()
+              .from(transactionItems)
+              .where(eq(transactionItems.transactionId, previous.id))
+              .orderBy(asc(transactionItems.position));
+            return toTransaction(previous, items);
+          }
+        }
+
+        // Use a consistent lock order for overlapping carts. Legacy creation only reads snapshots.
+        const currentProducts = await tx
+          .select()
+          .from(products)
+          .where(and(inArray(products.id, productIds), isNull(products.deletedAt)))
+          .orderBy(asc(products.id))
+          .for(checkout ? 'update' : 'share');
+        const prepared = prepare(currentProducts);
+        if (checkout) {
+          for (const { productId, quantity } of prepared.items) {
+            const [updated] = await tx
+              .update(products)
+              .set({ stock: sql`${products.stock} - ${quantity}`, updatedAt: sql`now()` })
+              .where(and(eq(products.id, productId), gte(products.stock, quantity)))
+              .returning({ id: products.id });
+            if (!updated) throw new Error('Locked product stock could not be updated');
+          }
+        }
+        const [transaction] = await tx
+          .insert(transactions)
+          .values({ ...prepared.transaction, idempotencyKey: checkout?.key, requestHash: checkout?.requestHash })
+          .returning();
+        const items = await tx
+          .insert(transactionItems)
+          .values(
+            prepared.items.map((item, position) => ({
+              ...item,
+              transactionId: transaction.id,
+              position,
+            })),
+          )
+          .returning();
+        return toTransaction(transaction, items);
+      },
+      { isolationLevel: 'read committed' },
+    ),
   );
 }

@@ -25,14 +25,14 @@ const row = (name: string, code: string | null): Product => ({
   name,
   code,
   price: 12000,
-  stock: 0,
+  stock: 10,
   category: 'Minuman',
   createdAt: '',
   updatedAt: '',
 });
 const result = (product: Product, page = 1) => ({
   data: [product],
-  pagination: { page, limit: 24, total: page === 2 ? 25 : 1, totalPages: page },
+  pagination: { page, limit: 10, total: page === 2 ? 11 : 1, totalPages: page },
 });
 
 function deferredCatalog() {
@@ -67,6 +67,7 @@ beforeAll(() => {
 afterEach(() => {
   currentQuery = '';
   catalog.mockReset();
+  jest.useRealTimers();
 });
 
 test.each(['admin', 'cashier'] as const)('shows the nested Kasir menu for %s', (role) => {
@@ -90,11 +91,11 @@ test('only the current search is selectable, even when the older request returns
   fireEvent.change(search, { target: { value: ' A ' } });
   expect(screen.queryByRole('button', { name: /^Awal/ })).not.toBeInTheDocument();
   await waitFor(() =>
-    expect(catalog).toHaveBeenCalledWith({ searchMode: 'name-or-code', search: 'A', page: 1, limit: 24 }),
+    expect(catalog).toHaveBeenCalledWith({ searchMode: 'name-or-code', search: 'A', page: 1, limit: 10 }),
   );
   fireEvent.change(search, { target: { value: 'B' } });
   await waitFor(() =>
-    expect(catalog).toHaveBeenCalledWith({ searchMode: 'name-or-code', search: 'B', page: 1, limit: 24 }),
+    expect(catalog).toHaveBeenCalledWith({ searchMode: 'name-or-code', search: 'B', page: 1, limit: 10 }),
   );
   expect(screen.queryByRole('button', { name: /^(Awal|Hasil A)/ })).not.toBeInTheDocument();
 
@@ -108,23 +109,32 @@ test('only the current search is selectable, even when the older request returns
 });
 
 test('uses the URL page, resets it for a new search, and keeps the count during retry', async () => {
+  jest.useFakeTimers();
+  const advance = (ms = 1) => act(async () => jest.advanceTimersByTimeAsync(ms));
   currentQuery = 'page=2&keep=yes';
   push.mockImplementation((url: string) => {
     currentQuery = url.split('?')[1] ?? '';
   });
-  catalog
-    .mockResolvedValueOnce(result(row('Halaman Dua', '00122'), 2))
-    .mockRejectedValueOnce(new Error('offline'))
-    .mockResolvedValueOnce(result(row('Kopi', '00123')));
+  let searchRequests = 0;
+  catalog.mockImplementation(async ({ page, search }) => {
+    if (page === 2 && search === '') return result(row('Halaman Dua', '00122'), 2);
+    if (page === 1 && search === 'Kopi' && ++searchRequests > 1) return result(row('Kopi', '00123'));
+    throw new Error('offline');
+  });
   renderCashier();
-  fireEvent.click(await screen.findByRole('button', { name: /Halaman Dua/ }));
+  await advance();
+  expect(catalog).toHaveBeenCalledWith({ searchMode: 'name-or-code', search: '', page: 2, limit: 10 });
+  fireEvent.click(screen.getByRole('button', { name: /Halaman Dua/ }));
   fireEvent.change(screen.getByRole('textbox', { name: 'Cari nama atau kode produk' }), { target: { value: 'Kopi' } });
   expect(push).toHaveBeenCalledWith('/dashboard/cashier?keep=yes');
-  fireEvent.click(await screen.findByRole('button', { name: 'Coba lagi' }));
-  expect(await screen.findByRole('button', { name: /Kopi/ })).toBeInTheDocument();
+  await advance(200);
+  await advance();
+  fireEvent.click(screen.getByRole('button', { name: 'Coba lagi' }));
+  await advance();
+  expect(screen.getByRole('button', { name: /Kopi/ })).toBeInTheDocument();
   expect(screen.getByText('1 item')).toBeInTheDocument();
   expect(within(screen.getByRole('region', { name: 'Keranjang' })).getByText('Halaman Dua')).toBeInTheDocument();
-  expect(catalog).toHaveBeenLastCalledWith({ searchMode: 'name-or-code', search: 'Kopi', page: 1, limit: 24 });
+  expect(catalog).toHaveBeenLastCalledWith({ searchMode: 'name-or-code', search: 'Kopi', page: 1, limit: 10 });
 });
 
 test('adding the same product keeps a single line and its initial name and price', () => {
@@ -135,14 +145,14 @@ test('adding the same product keeps a single line and its initial name and price
     cart.current.addProduct({ ...product, name: 'Kopi Baru', price: 15000 });
   });
   expect(cart.current.lines).toEqual([
-    { productId: product.id, name: 'Kopi', unitPrice: 12000, quantity: 2, subtotal: 24000 },
+    { productId: product.id, name: 'Kopi', unitPrice: 12000, stock: 10, quantity: 2, subtotal: 24000 },
   ]);
 });
 
-test('malformed catalog data surfaces a retry instead of showing selectable products', async () => {
-  catalog.mockResolvedValueOnce(result({ ...row('Harga tidak valid', null), price: 1.5 }));
+test.each([{ price: 1.5 }, { stock: -1 }])('malformed catalog data %j surfaces a retry', async (invalidProduct) => {
+  catalog.mockResolvedValueOnce(result({ ...row('Produk tidak valid', null), ...invalidProduct }));
   renderCashier();
   expect(await screen.findByRole('alert')).toHaveTextContent('Gagal memuat produk.');
-  expect(screen.queryByRole('button', { name: /Harga tidak valid/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Produk tidak valid/ })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Coba lagi' })).toBeInTheDocument();
 });

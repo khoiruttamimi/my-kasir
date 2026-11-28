@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { createHash } from 'node:crypto';
+import { MAX_TRANSACTION_AMOUNT, type CheckoutConflict } from '@/models/transaction';
 import { ApiError } from '@/utils/api';
 import {
   findTransactionById,
@@ -14,11 +16,10 @@ export interface GetTransactionsParams {
 }
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const MAX_INTEGER = 2147483647;
 
 function integer(value: unknown, field: string, minimum = 0): number {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < minimum || value > MAX_INTEGER) {
-    throw new ApiError(`${field} must be an integer between ${minimum} and ${MAX_INTEGER}`, 400);
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < minimum || value > MAX_TRANSACTION_AMOUNT) {
+    throw new ApiError(`${field} must be an integer between ${minimum} and ${MAX_TRANSACTION_AMOUNT}`, 400);
   }
   return value;
 }
@@ -46,6 +47,10 @@ export async function createTransaction(body: unknown, cashier: { id: string; na
     throw new ApiError('Request body must be an object', 400);
   }
   const payload = body as Record<string, unknown>;
+  const idempotencyKey = payload.idempotencyKey;
+  if (idempotencyKey !== undefined && (typeof idempotencyKey !== 'string' || !UUID_PATTERN.test(idempotencyKey))) {
+    throw new ApiError('idempotencyKey must be a UUID', 400);
+  }
   if (!Array.isArray(payload.items) || !payload.items.length) {
     throw new ApiError('items must be a non-empty array', 400);
   }
@@ -53,38 +58,84 @@ export async function createTransaction(body: unknown, cashier: { id: string; na
   const requestedItems = payload.items.map((item: unknown) => {
     if (!item || typeof item !== 'object' || Array.isArray(item))
       throw new ApiError('Each item must be an object', 400);
-    const { productId, quantity } = item as Record<string, unknown>;
+    const { productId, quantity, expectedPrice } = item as Record<string, unknown>;
     if (typeof productId !== 'string' || !UUID_PATTERN.test(productId))
       throw new ApiError('productId must be a UUID', 400);
     const id = productId.toLowerCase();
     if (seen.has(id)) throw new ApiError('Each product must appear only once', 400);
     seen.add(id);
-    return { productId: id, quantity: integer(quantity, 'quantity', 1) };
+    if (expectedPrice !== undefined && !idempotencyKey) throw new ApiError('idempotencyKey is required', 400);
+    return {
+      productId: id,
+      quantity: integer(quantity, 'quantity', 1),
+      expectedPrice: idempotencyKey ? integer(expectedPrice, 'expectedPrice') : undefined,
+    };
   });
   const paymentMethod = payload.paymentMethod;
   if (paymentMethod !== 'cash' && paymentMethod !== 'qris')
     throw new ApiError('paymentMethod must be cash or qris', 400);
+  if (idempotencyKey && paymentMethod !== 'cash') throw new ApiError('Checkout requires cash payment', 400);
   const paidAmount = integer(payload.paidAmount, 'paidAmount');
   if (!cashier.id || cashier.id.length > 255 || !cashier.name?.trim() || cashier.name.length > 255) {
     throw new ApiError('Authenticated cashier must have an ID and name', 400);
   }
   const userName = cashier.name;
+  const checkout = idempotencyKey
+    ? {
+        key: idempotencyKey.toLowerCase(),
+        userId: cashier.id,
+        requestHash: createHash('sha256')
+          .update(
+            JSON.stringify([paidAmount, [...requestedItems].sort((a, b) => a.productId.localeCompare(b.productId))]),
+          )
+          .digest('hex'),
+      }
+    : undefined;
   return insertTransactionWithItems(
     requestedItems.map((item) => item.productId),
     (currentProducts) => {
       const byId = new Map(currentProducts.map((product) => [product.id, product]));
-      const items = requestedItems.map(({ productId, quantity }) => {
+      const lines = requestedItems.map(({ productId, quantity, expectedPrice }) => {
         const product = byId.get(productId);
-        if (!product) throw new ApiError(`Product ${productId} does not exist or is inactive`, 400);
-        const price = integer(product.price, 'Product price');
-        return {
-          productId,
-          productName: product.name,
-          price,
-          quantity,
-          subtotal: integer(price * quantity, 'Item subtotal'),
-        };
+        if (!product) {
+          const message = `Product ${productId} does not exist or is inactive`;
+          if (checkout) {
+            throw new ApiError(message, 409, {
+              code: 'PRODUCT_UNAVAILABLE',
+              productIds: [productId],
+            } satisfies CheckoutConflict);
+          }
+          throw new ApiError(message, 400);
+        }
+        return { product, quantity, expectedPrice, price: integer(product.price, 'Product price') };
       });
+      if (checkout) {
+        const changed = lines
+          .filter(({ price, expectedPrice }) => price !== expectedPrice)
+          .map(({ product, price }) => ({ productId: product.id, price }));
+        if (changed.length) {
+          throw new ApiError('Product prices changed', 409, {
+            code: 'PRICE_CHANGED',
+            products: changed,
+          } satisfies CheckoutConflict);
+        }
+        const shortages = lines
+          .filter(({ product, quantity }) => product.stock < quantity)
+          .map(({ product }) => ({ productId: product.id, availableStock: product.stock }));
+        if (shortages.length) {
+          throw new ApiError('Insufficient product stock', 409, {
+            code: 'INSUFFICIENT_STOCK',
+            products: shortages,
+          } satisfies CheckoutConflict);
+        }
+      }
+      const items = lines.map(({ product, quantity, price }) => ({
+        productId: product.id,
+        productName: product.name,
+        price,
+        quantity,
+        subtotal: integer(price * quantity, 'Item subtotal'),
+      }));
       const total = integer(
         items.reduce((sum, item) => sum + item.subtotal, 0),
         'Transaction total',
@@ -105,5 +156,6 @@ export async function createTransaction(body: unknown, cashier: { id: string; na
         items,
       };
     },
+    checkout,
   );
 }

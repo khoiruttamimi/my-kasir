@@ -11,7 +11,7 @@ jest.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-const product = { id: 'coffee', name: 'Kopi', price: 12000, code: '00123' };
+const product = { id: 'coffee', name: 'Kopi', price: 12000, code: '00123', stock: 10 };
 const response = (products: (typeof product)[], limit = 1) => ({
   ok: true,
   status: 200,
@@ -24,7 +24,7 @@ const exact = jest.fn<Promise<Pick<Response, 'ok' | 'status' | 'json'>>, [url: U
 const request = (input: string, init?: RequestInit) => {
   const url = new URL(input, 'http://localhost');
   if (url.searchParams.get('searchMode') === 'exact-code') return exact(url, init);
-  return Promise.resolve(response([product], 24));
+  return Promise.resolve(response([product], 10));
 };
 const originalFetch = globalThis.fetch;
 
@@ -75,7 +75,7 @@ test('a focused scan preserves leading zeros, adds to an existing line, and allo
   expect(input()).toHaveFocus();
   expect(screen.getByText('2 item')).toBeInTheDocument();
   expect(cart().getAllByRole('listitem')).toHaveLength(1);
-  expect(cart().getByText(/Subtotal Rp\s*24\.000/)).toBeInTheDocument();
+  expect(within(cart().getByRole('listitem')).getByText(/^Rp\s*24\.000$/, { selector: 'strong' })).toBeInTheDocument();
 
   scan('00123');
   await tick();
@@ -91,6 +91,72 @@ test('a focused scan preserves leading zeros, adds to an existing line, and allo
     expect(init?.cache).toBe('no-store');
   }
   expect(screen.getByText('3 item')).toBeInTheDocument();
+});
+
+test('scrolls the cart to the bottom after catalog and barcode additions', async () => {
+  exact.mockResolvedValue(response([product]));
+  renderCashier();
+  await tick();
+  const card = screen.getByRole('button', { name: /^Kopi.*00123/ });
+  fireEvent.click(card);
+  const list = cart().getByRole('region', { name: 'Daftar produk di keranjang' });
+  Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 400 });
+
+  fireEvent.click(card);
+  expect(list.scrollTop).toBe(400);
+
+  list.scrollTop = 20;
+  fireEvent.click(cart().getByRole('button', { name: 'Tambah jumlah Kopi' }));
+  expect(list.scrollTop).toBe(20);
+
+  scan('00123');
+  await tick();
+  expect(list.scrollTop).toBe(400);
+  expect(screen.getByText('4 item')).toBeInTheDocument();
+});
+
+test('warns when an exact barcode lookup finds zero stock and accepts the next in-stock scan', async () => {
+  exact.mockResolvedValueOnce(response([{ ...product, stock: 0 }]));
+  exact.mockResolvedValueOnce(response([product]));
+  renderCashier();
+  input().focus();
+  scan('00123');
+  await tick();
+
+  expect(screen.getByRole('alert')).toHaveTextContent('Stok produk habis.');
+  expect(input()).toHaveValue('00123');
+  expect(input()).toHaveFocus();
+  expect(cart().queryByRole('listitem')).not.toBeInTheDocument();
+
+  scan('00123');
+  await tick();
+  expect(exact).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(cart().getByRole('listitem')).toHaveTextContent('Kopi');
+  expect(input()).toHaveValue('');
+});
+
+test('caps the last unit across plus, catalog clicks, and repeated scans', async () => {
+  exact.mockResolvedValue(response([{ ...product, stock: 1 }]));
+  renderCashier();
+  scan('00123');
+  await tick();
+
+  expect(cart().getByRole('button', { name: 'Tambah jumlah Kopi' })).toBeDisabled();
+  expect(cart().getByText('Batas stok tercapai (1 tersedia).')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /^Kopi.*00123/ }));
+  const warning = 'Jumlah produk di keranjang sudah mencapai batas stok.';
+  expect(screen.getByText(warning)).toBeInTheDocument();
+
+  scan('00123');
+  await tick();
+  expect(screen.getByText(warning)).toBeInTheDocument();
+  expect(screen.getByText('1 item')).toBeInTheDocument();
+  expect(within(cart().getByRole('listitem')).getByText(/^Rp\s*12\.000$/, { selector: 'strong' })).toBeInTheDocument();
+
+  fireEvent.click(cart().getByRole('button', { name: 'Hapus Kopi' }));
+  expect(screen.queryByText(warning)).not.toBeInTheDocument();
+  expect(cart().getByText('Keranjang masih kosong.')).toBeInTheDocument();
 });
 
 test('unknown code retains the text, and blank, held Enter, IME, and other controls do not submit a scan', async () => {

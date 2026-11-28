@@ -21,35 +21,102 @@ function CartExample() {
 
   return (
     <App>
-      <Button onClick={() => addProduct({ id: 'tea', name: 'Teh', price: 12000 })}>Pilih Teh</Button>
-      <Button onClick={() => addProduct({ id: 'coffee', name: 'Kopi', price: 8000 })}>Pilih Kopi</Button>
+      <Button onClick={() => addProduct({ id: 'tea', name: 'Teh', price: 12000, stock: 2 })}>Pilih Teh</Button>
+      <Button onClick={() => addProduct({ id: 'coffee', name: 'Kopi', price: 8000, stock: 1 })}>Pilih Kopi</Button>
       <CartPanel {...cart} />
     </App>
   );
 }
+
+test('shows edge shadows only where more items can be scrolled into view', () => {
+  render(<CartExample />);
+  fireEvent.click(screen.getByRole('button', { name: 'Pilih Teh' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Pilih Kopi' }));
+  const scrollArea = screen.getByRole('region', { name: 'Daftar produk di keranjang' });
+  const frame = scrollArea.parentElement;
+
+  expect(frame).not.toHaveAttribute('data-scroll-above');
+  expect(frame).not.toHaveAttribute('data-scroll-below');
+  expect(scrollArea).toHaveAttribute('tabindex', '-1');
+
+  Object.defineProperties(scrollArea, {
+    clientHeight: { value: 100 },
+    scrollHeight: { value: 220 },
+  });
+
+  fireEvent.scroll(scrollArea);
+  expect(frame).not.toHaveAttribute('data-scroll-above');
+  expect(frame).toHaveAttribute('data-scroll-below');
+  expect(scrollArea).toHaveAttribute('tabindex', '0');
+
+  scrollArea.scrollTop = 60;
+  fireEvent.scroll(scrollArea);
+  expect(frame).toHaveAttribute('data-scroll-above');
+  expect(frame).toHaveAttribute('data-scroll-below');
+
+  scrollArea.scrollTop = 120;
+  fireEvent.scroll(scrollArea);
+  expect(frame).toHaveAttribute('data-scroll-above');
+  expect(frame).not.toHaveAttribute('data-scroll-below');
+});
 
 test('shows the unit price and subtotal, updates quantity, and removes a line immediately', () => {
   render(<CartExample />);
   fireEvent.click(screen.getByRole('button', { name: 'Pilih Teh' }));
   fireEvent.click(screen.getByRole('button', { name: 'Pilih Kopi' }));
   const panel = within(screen.getByRole('region', { name: 'Keranjang' }));
+  const teaRow = within(panel.getAllByRole('listitem')[0]);
   const decrease = panel.getByRole('button', { name: 'Kurangi jumlah Teh' });
+  const increase = panel.getByRole('button', { name: 'Tambah jumlah Teh' });
   expect(decrease).toBeDisabled();
+  expect(panel.getByRole('button', { name: 'Tambah jumlah Kopi' })).toBeDisabled();
+  expect(panel.getByText('Batas stok tercapai (1 tersedia).')).toBeInTheDocument();
 
-  fireEvent.click(panel.getByRole('button', { name: 'Tambah jumlah Teh' }));
+  expect(increase).toBeEnabled();
+  fireEvent.click(increase);
+  expect(increase).toBeDisabled();
+  const teaWarning = 'Batas stok tercapai (2 tersedia).';
+  expect(panel.getByText(teaWarning)).toBeInTheDocument();
   expect(decrease).toBeEnabled();
-  expect(panel.getByText(/harga satuan.*Rp\s*12\.000/i)).toBeInTheDocument();
-  expect(panel.getByText(/subtotal.*Rp\s*24\.000/i)).toBeInTheDocument();
+  expect(teaRow.getByText(/^Rp\s*12\.000$/)).toHaveTextContent(/@\s*Rp\s*12\.000/);
+  expect(teaRow.getByText(/^Rp\s*24\.000$/)).toBeInTheDocument();
   expect(panel.getByText(/Rp\s*32\.000/)).toBeInTheDocument();
 
   fireEvent.click(decrease);
   expect(decrease).toBeDisabled();
+  expect(increase).toBeEnabled();
+  expect(panel.queryByText(teaWarning)).not.toBeInTheDocument();
   expect(panel.getByText(/Rp\s*20\.000/)).toBeInTheDocument();
 
   fireEvent.click(panel.getByRole('button', { name: 'Hapus Teh' }));
   expect(panel.queryByText('Teh')).not.toBeInTheDocument();
   expect(panel.getByText('Kopi')).toBeInTheDocument();
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+test('commits typed quantities on Enter or blur, caps stock, and preserves quantity for invalid input', () => {
+  render(<CartExample />);
+  fireEvent.click(screen.getByRole('button', { name: 'Pilih Teh' }));
+  const panel = within(screen.getByRole('region', { name: 'Keranjang' }));
+  const quantity = panel.getByRole('textbox', { name: 'Jumlah Teh' });
+
+  fireEvent.change(quantity, { target: { value: '8' } });
+  fireEvent.blur(quantity);
+  expect(quantity).toHaveValue('2');
+  expect(panel.getByText('Batas stok tercapai (2 tersedia).')).toBeInTheDocument();
+  expect(panel.getByText(/^Rp\s*24\.000$/, { selector: 'dd strong' })).toBeInTheDocument();
+
+  fireEvent.change(quantity, { target: { value: '1.5' } });
+  fireEvent.keyDown(quantity, { key: 'Enter' });
+  fireEvent.keyUp(quantity, { key: 'Enter' });
+  expect(quantity).toHaveValue('2');
+
+  fireEvent.change(quantity, { target: { value: '1' } });
+  fireEvent.keyDown(quantity, { key: 'Enter' });
+  fireEvent.keyUp(quantity, { key: 'Enter' });
+  expect(quantity).toHaveValue('1');
+  expect(panel.getByText(/^Rp\s*12\.000$/, { selector: 'dd strong' })).toBeInTheDocument();
+  expect(panel.queryByText('Batas stok tercapai (2 tersedia).')).not.toBeInTheDocument();
 });
 
 test('cancel preserves items and confirming clear shows an empty cart with zero totals', async () => {
