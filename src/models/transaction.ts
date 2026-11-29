@@ -22,14 +22,12 @@ export type TransactionItem = {
 
 export const MAX_TRANSACTION_AMOUNT = 2_147_483_647;
 
-export type CashCheckoutRequest = {
+export type CheckoutRequest = {
   idempotencyKey: string;
-  paymentMethod: 'cash';
-  paidAmount: number;
   items: { productId: string; quantity: number; expectedPrice: number }[];
-};
+} & ({ paymentMethod: 'cash'; paidAmount: number } | { paymentMethod: 'qris'; paidAmount?: never });
 
-export type CashCheckoutReceipt = Pick<
+export type CheckoutReceipt = Pick<
   Transaction,
   'id' | 'invoiceNumber' | 'paymentMethod' | 'total' | 'paidAmount' | 'changeAmount'
 >;
@@ -38,4 +36,4 @@ export type CheckoutConflict =
   | { code: 'PRICE_CHANGED'; products: { productId: string; price: number }[] }
   | { code: 'INSUFFICIENT_STOCK'; products: { productId: string; availableStock: number }[] }
   | { code: 'PRODUCT_UNAVAILABLE'; productIds: string[] }
-  | { code: 'IDEMPOTENCY_CONFLICT'; transaction: CashCheckoutReceipt };
+  | { code: 'IDEMPOTENCY_CONFLICT'; transaction: CheckoutReceipt };

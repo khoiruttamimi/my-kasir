@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { getProducts } from '@/features/dashboard/products/api/product.api';
+import { getProductCategories, getProducts } from '@/features/dashboard/products/api/product.api';
 import type { Pagination } from '@/models/pagination';
 import type { Product } from '@/models/product';
 
@@ -57,18 +57,36 @@ function parseCashierProducts(result: unknown, page: number, limit: number) {
 }
 
 export function useCashierProducts(
-  { page, limit, search }: { page: number; limit: number; search: string },
+  { page, limit, search, category }: { page: number; limit: number; search: string; category?: string },
   enabled: boolean,
 ) {
   const searchMode = 'name-or-code';
   const term = search.trim();
 
   return useQuery({
-    queryKey: ['products', 'cashier', searchMode, term, page, limit],
+    queryKey: ['products', 'cashier', searchMode, term, page, limit, category],
     enabled,
     queryFn: async () => {
-      const result = await getProducts({ searchMode, page, limit, search: term });
+      const filters = category === undefined ? {} : { category };
+      const result = await getProducts({ searchMode, page, limit, search: term, ...filters });
       return parseCashierProducts(result, page, limit);
+    },
+  });
+}
+
+export function useCashierCategories() {
+  return useQuery({
+    queryKey: ['products', 'categories'],
+    queryFn: async () => {
+      const result: unknown = await getProductCategories();
+      if (
+        !isRecord(result) ||
+        !Array.isArray(result.data) ||
+        !result.data.every((category): category is string => typeof category === 'string' && Boolean(category.trim()))
+      ) {
+        throw new Error('Invalid product categories response');
+      }
+      return result.data;
     },
   });
 }

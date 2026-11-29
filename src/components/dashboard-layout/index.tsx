@@ -9,7 +9,7 @@ import { signOut, useSession } from 'next-auth/react';
 import { useRoleChecking } from '@/hooks/use-auth';
 import { getMenus } from './util';
 import { Text } from '../antd-wrapper';
-import { DashboardFocusMode } from './focus-mode';
+import { DashboardCashierContext } from './cashier-context';
 import styles from './styles.module.scss';
 
 const { Header, Sider, Content } = Layout;
@@ -152,11 +152,19 @@ export default function DashboardLayout({ children }: Readonly<{ children: React
                   }
             }
           >
-            <DashboardFocusMode.Provider
-              value={isCashier ? { active, toggle: () => setFocusMode((previous) => !previous) } : null}
+            <DashboardCashierContext.Provider
+              value={
+                isCashier
+                  ? {
+                      userName: session?.user.name,
+                      focusMode: active,
+                      toggleFocusMode: () => setFocusMode((previous) => !previous),
+                    }
+                  : null
+              }
             >
               {!isCashier && layout.xs && !collapsed ? null : children}
-            </DashboardFocusMode.Provider>
+            </DashboardCashierContext.Provider>
           </div>
         </Content>
       </Layout>

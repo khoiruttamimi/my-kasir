@@ -86,6 +86,49 @@ test('cashier catalog validates opted-in requests while preserving list envelope
   expect(calls.lists).toHaveLength(4);
 });
 
+test('category endpoints list active categories and filter products before pagination', async () => {
+  const tea = { ...input('TEA01'), id };
+  const coffee = { ...input('COFFEE01'), name: 'Coffee', id: otherId };
+  const { service, calls } = setup({
+    records: [
+      tea,
+      { ...input('RICE01'), id: 'rice', category: 'Makanan' },
+      coffee,
+      { ...input('SOAP01'), id: 'soap', category: 'Perawatan', deletedAt: '2026-01-01' },
+    ],
+  });
+  let session: { user: { id: string; role: string } } | null = { user: { id, role: 'cashier' } };
+  const { withAuth } = loadSource<typeof import('@/server/auth/with-auth')>('src/server/auth/with-auth.ts', {
+    '@/auth': { auth: async () => session },
+  });
+  const dependencies = {
+    '@/server/services/product.service': service,
+    '@/server/auth/with-auth': { withAuth },
+    '@/server/utils/api': loadSource<typeof import('@/server/utils/api')>('src/server/utils/api.ts', {
+      '@/utils/api': { ApiError },
+    }),
+  };
+  const categories = loadSource<typeof import('@/app/api/products/categories/route')>(
+    'src/app/api/products/categories/route.ts',
+    dependencies,
+  );
+  const products = loadSource<typeof import('@/app/api/products/route')>('src/app/api/products/route.ts', dependencies);
+  const categoryRequest = new NextRequest('http://localhost/api/products/categories');
+  const options = await categories.GET(categoryRequest, undefined);
+  expect(options.status).toBe(200);
+  expect(await options.json()).toEqual({ data: ['Makanan', 'Minuman'] });
+
+  const listing = await products.GET(
+    new NextRequest('http://localhost/api/products?category=Minuman&searchMode=name-or-code&page=2&limit=1'),
+    undefined,
+  );
+  expect(listing.status).toBe(200);
+  expect(await listing.json()).toEqual({ data: [coffee], pagination: { page: 2, limit: 1, total: 2, totalPages: 2 } });
+  expect(calls.lists).toEqual([{ page: 2, limit: 1, search: '', searchMode: 'name-or-code', category: 'Minuman' }]);
+  session = null;
+  expect((await categories.GET(categoryRequest, undefined)).status).toBe(401);
+});
+
 test('generation route preserves authentication, returns no-store on 200/401/503, and accepts existing cashier policy', async () => {
   const { service, calls } = setup();
   let session: { user: { id: string; role: string } } | null = { user: { id, role: 'cashier' } };

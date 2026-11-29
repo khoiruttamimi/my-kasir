@@ -203,11 +203,28 @@ test('cashier list checks paging before querying and leaves legacy list paramete
   expect(calls.lists.at(-1)).toEqual({ page: 1, limit: 101, search: ' Tea ' });
 });
 
+test('validates a list category before querying and preserves the stored spelling', async () => {
+  const { service, calls } = setup();
+  for (const category of ['', '  ', 'A'.repeat(101), 'A\0B']) {
+    await assert.rejects(service.getProducts({ searchMode: 'name-or-code', category }), status(400));
+  }
+  expect(calls.lists).toHaveLength(0);
+  await service.getProducts({ searchMode: 'name-or-code', category: ' Bumbu & Saus ', search: '001', page: 2 });
+  expect(calls.lists[0]).toEqual({
+    searchMode: 'name-or-code',
+    category: ' Bumbu & Saus ',
+    search: '001',
+    page: 2,
+    limit: 10,
+  });
+});
+
 test('exact code lookup preserves text, normalizes outer whitespace and case, and fixes pagination', async () => {
   const product = { ...input('00AbC'), id };
   const deleted = { ...input('00123'), id: otherId, deletedAt: '2026-01-01' };
   const { service, calls } = setup({ records: [product, deleted] });
-  const search = (search: string) => service.getProducts({ searchMode: 'exact-code', search, page: 5, limit: 24 });
+  const search = (search: string) =>
+    service.getProducts({ searchMode: 'exact-code', search, page: 5, limit: 24, category: 'Makanan' });
 
   expect(await search(' 00aBC ')).toEqual({
     data: [product],

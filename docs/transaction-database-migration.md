@@ -78,7 +78,7 @@ total; QRIS must equal the total. The server generates a unique invoice using
 `INV-YYYYMMDD-000001` (date in Asia/Jakarta, global PostgreSQL sequence). This
 legacy creation contract leaves stock unchanged and is used by the development seed.
 
-### Cashier cash checkout
+### Cashier checkout
 
 On wide screens the catalog scrolls within its panel so its top edge stays
 aligned with the cart. The cart list scrolls when it fills the space above the
@@ -86,11 +86,19 @@ total and Pay button.
 Edge shadows show where more items are available above or below the visible list.
 Adding a product from the catalog or scanner scrolls the list to the bottom.
 On very short viewports the cart can use the page scroll. The Pay button opens a
-cash payment dialog with the total, exact cash, and up to four distinct amounts
-above the cart total. The first amount above the total fills the tender field by
-default, with exact cash as the fallback when there is no higher option. The
-selected amount stays highlighted. Closing the dialog preserves manual input and
-selections. Starting a new sale from the receipt returns focus to product search.
+payment dialog with Cash and QRIS. Cash is selected for a new sale, and the
+tender field defaults to the exact cart total. Up to four amounts above the total
+are available as shortcuts. The selected amount stays highlighted. Closing the
+dialog preserves manual input and selections. Starting a new sale from the
+receipt returns focus to product search.
+
+QRIS displays the total and a static image at `public/images/qris.png`. The
+bundled image is a non-scannable demo. To use a merchant's QRIS, replace the
+image and update its alternative text in the cashier payment modal. Change
+`QRIS_IMAGE_PATH` there if the asset path changes. The cashier verifies receipt
+and amount manually before confirming. If price, stock, or product availability
+changes after the customer pays, resolve the difference or refund manually
+before confirming a corrected checkout.
 
 The cashier sends a UUID `idempotencyKey` and the displayed `expectedPrice` for
 each item to the same authenticated endpoint.
@@ -104,23 +112,29 @@ each item to the same authenticated endpoint.
 }
 ```
 
+For QRIS, send `"paymentMethod": "qris"` and omit `paidAmount`. The server uses
+the locked product total as `paidAmount` and records zero change. The existing
+schema already accepts QRIS and requires no new migration.
+
 The server locks active products in ID order, checks all prices and stock
 against the locked rows, calculates the total from those prices, and updates
 stock and inserts the receipt and item snapshots in one transaction. A successful
 request returns the existing Transaction body with HTTP 201. Replaying the same
 request and cashier-scoped key returns that receipt, including after subsequent
 product edits. Changed prices, insufficient stock, unavailable products, and a
-committed key reused with a different request return HTTP 409 with a `message`
+committed key reused with a different request (including a different payment
+method) return HTTP 409 with a `message`
 and a `details.code`. Price conflicts include current `price` by product ID.
 Stock conflicts include `availableStock` by product ID. Reusing a committed key
 with revised details includes the original invoice and payment amounts in
 `details.transaction`, scoped to the authenticated cashier.
 
 While the cashier page is open, a timeout, failed connection, or uncertain
-server response lets the cashier edit the cart and cash amount once the request
-ends. A retry uses the same key, so it can save the revised payment only if no
-receipt has been committed. If the original payment already exists, the cashier
-sees that receipt with a notice when the submitted details differ.
+server response locks the cart and payment details until a manual retry resolves
+the outcome. The retry sends the original key and payload. If the transaction
+already exists, the cashier sees its receipt. A confirmed price, stock, or
+availability conflict unlocks the cart for correction. Stored Phase 2 cash
+hashes still support identical retries.
 If the page is reloaded or closed before confirmation, check transaction history
 before charging again. The cart and pending request are held in page memory.
 
@@ -143,6 +157,7 @@ Service tests mock the repository and cover snapshots, authoritative totals,
 invalid/inactive products, quantity and overflow validation, payment validation,
 and pagination. After applying SQL to a test database, verify creation and
 rollback, foreign-key rejection of hard deletes, pagination/search, and history
-after Product edits/soft deletes. The cash checkout PostgreSQL integration suite
-covers duplicate receipts, competing carts, price and stock conflicts, and rollback
-after a failed detail insert. See [the test instructions](../tests/README.md).
+after Product edits/soft deletes. The checkout PostgreSQL integration suite
+covers cash and QRIS persistence, duplicate receipts, competing carts, price
+and stock conflicts, and rollback after a failed detail insert. See
+[the test instructions](../tests/README.md).

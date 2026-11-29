@@ -3,12 +3,12 @@ import '@testing-library/jest-dom/jest-globals';
 import { afterEach, beforeEach, expect, test } from '@jest/globals';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import CashierContainer from './container';
+import CashierContainer from '../container';
 
 jest.mock('next/navigation', () => ({
   usePathname: () => '/dashboard/cashier',
   useRouter: () => ({ push: jest.fn() }),
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams('category=Makanan'),
 }));
 
 const product = { id: 'coffee', name: 'Kopi', price: 12000, code: '00123', stock: 10 };
@@ -23,6 +23,8 @@ const response = (products: (typeof product)[], limit = 1) => ({
 const exact = jest.fn<Promise<Pick<Response, 'ok' | 'status' | 'json'>>, [url: URL, init?: RequestInit]>();
 const request = (input: string, init?: RequestInit) => {
   const url = new URL(input, 'http://localhost');
+  if (url.pathname === '/api/products/categories')
+    return Promise.resolve({ ok: true, json: async () => ({ data: ['Makanan'] }) });
   if (url.searchParams.get('searchMode') === 'exact-code') return exact(url, init);
   return Promise.resolve(response([product], 10));
 };

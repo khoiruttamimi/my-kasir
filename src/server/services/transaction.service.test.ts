@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { expect, test } from '@jest/globals';
 import { loadSource } from '../../../tests/helpers/load-source';
 import type { PreparedTransaction } from '@/server/repositories/transaction.repository';
 import { MAX_TRANSACTION_AMOUNT } from '@/models/transaction';
 const productId = '11111111-1111-4111-8111-111111111111';
 let products = [{ id: productId, name: 'Historical name', price: 10000, stock: 2 }];
-let prepared: PreparedTransaction;
+let checkoutIdentity: { requestHash: string; legacyCashHash?: string } | undefined;
 let query: unknown;
 const repository = {
   findTransactions: async (params: { page: number; limit: number; search: string }) => {
@@ -16,8 +17,10 @@ const repository = {
   insertTransactionWithItems: async (
     _ids: string[],
     prepare: (currentProducts: { id: string; name: string; price: number }[]) => PreparedTransaction,
+    identity?: typeof checkoutIdentity,
   ) => {
-    prepared = prepare(products);
+    const prepared = prepare(products);
+    checkoutIdentity = identity;
     return { ...prepared.transaction, items: prepared.items };
   },
 };
@@ -100,12 +103,31 @@ test('cash checkout validates the key, integer tender, and per-item expected pri
   }
   await assert.rejects(service.createTransaction({ ...checkout(), idempotencyKey: 'invalid' }, cashier), /UUID/);
   await assert.rejects(service.createTransaction({ ...checkout(), idempotencyKey: undefined }, cashier), /required/);
-  await assert.rejects(service.createTransaction({ ...checkout(), paymentMethod: 'qris' }, cashier), /cash/);
+  await assert.rejects(service.createTransaction({ ...checkout(), paymentMethod: 'card' }, cashier), /cash or qris/);
   await assert.rejects(
     service.createTransaction({ ...checkout(), items: [{ productId, quantity: 2 }] }, cashier),
     /expectedPrice/,
   );
   expect(await service.createTransaction(checkout(), cashier)).toMatchObject({ total: 20000, changeAmount: 5000 });
+});
+
+test('QRIS checkout uses the locked total and includes the payment method in the request hash', async () => {
+  const cash = { ...checkout(), paidAmount: 20000 };
+  await service.createTransaction(cash, cashier);
+  const cashIdentity = checkoutIdentity;
+  const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  expect(cashIdentity).toMatchObject({
+    requestHash: hash(['cash', cash.paidAmount, cash.items]),
+    legacyCashHash: hash([cash.paidAmount, cash.items]),
+  });
+
+  const qris = { ...cash, paymentMethod: 'qris', paidAmount: undefined };
+  const result = await service.createTransaction(qris, cashier);
+  expect(result).toMatchObject({ paymentMethod: 'qris', total: 20000, paidAmount: 20000, changeAmount: 0 });
+  expect(checkoutIdentity?.requestHash).toBe(hash(['qris', null, cash.items]));
+  expect(checkoutIdentity?.legacyCashHash).toBeUndefined();
+  expect(await service.createTransaction({ ...qris, paidAmount: 1 }, cashier)).toEqual(result);
+  expect(checkoutIdentity?.requestHash).toBe(hash(['qris', null, cash.items]));
 });
 
 test('validates pagination and forwards existing search parameters', async () => {

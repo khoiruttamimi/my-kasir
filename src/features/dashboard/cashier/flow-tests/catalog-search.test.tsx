@@ -1,13 +1,14 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom/jest-globals';
 import { afterEach, beforeAll, expect, test } from '@jest/globals';
-import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { getMenus } from '@/components/dashboard-layout/util';
 import { getProducts } from '@/features/dashboard/products/api/product.api';
 import type { Product } from '@/models/product';
-import CashierContainer from './container';
-import { useCashierCart } from './hooks/use-cashier-cart';
+import CashierContainer from '../container';
+
+// Rendering and querying the Ant Design catalog can exceed Jest's default timeout in jsdom.
+jest.setTimeout(20_000);
 
 const push = jest.fn();
 let currentQuery = '';
@@ -17,7 +18,10 @@ jest.mock('next/navigation', () => ({
   useRouter: () => ({ push }),
   useSearchParams: () => new URLSearchParams(currentQuery),
 }));
-jest.mock('@/features/dashboard/products/api/product.api', () => ({ getProducts: jest.fn() }));
+jest.mock('@/features/dashboard/products/api/product.api', () => ({
+  getProducts: jest.fn(),
+  getProductCategories: async () => ({ data: ['Makanan', 'Minuman', 'Bumbu & Saus'] }),
+}));
 
 const catalog = jest.mocked(getProducts);
 const row = (name: string, code: string | null): Product => ({
@@ -68,11 +72,6 @@ afterEach(() => {
   currentQuery = '';
   catalog.mockReset();
   jest.useRealTimers();
-});
-
-test.each(['admin', 'cashier'] as const)('shows the nested Kasir menu for %s', (role) => {
-  const menu = getMenus((candidate) => candidate === role);
-  expect(menu[0]).toMatchObject({ key: '/dashboard/cashier', label: 'Kasir' });
 });
 
 test('only the current search is selectable, even when the older request returns last', async () => {
@@ -137,16 +136,53 @@ test('uses the URL page, resets it for a new search, and keeps the count during 
   expect(catalog).toHaveBeenLastCalledWith({ searchMode: 'name-or-code', search: 'Kopi', page: 1, limit: 10 });
 });
 
-test('adding the same product keeps a single line and its initial name and price', () => {
-  const { result: cart } = renderHook(useCashierCart);
-  const product = row('Kopi', '00123');
-  act(() => {
-    cart.current.addProduct(product);
-    cart.current.addProduct({ ...product, name: 'Kopi Baru', price: 15000 });
+test('filters the catalog by category, resets the page, and combines the filter with search', async () => {
+  jest.useFakeTimers();
+  const advance = (ms = 1) => act(async () => jest.advanceTimersByTimeAsync(ms));
+  currentQuery = 'page=2&keep=yes';
+  push.mockImplementation((url: string) => {
+    currentQuery = url.split('?')[1] ?? '';
   });
-  expect(cart.current.lines).toEqual([
-    { productId: product.id, name: 'Kopi', unitPrice: 12000, stock: 10, quantity: 2, subtotal: 24000 },
-  ]);
+  const sauce = { ...row('Saus Tomat', '00456'), category: 'Bumbu & Saus' };
+  catalog.mockImplementation(async ({ page, category }) =>
+    category ? result(sauce) : result(row('Kopi', '00123'), page),
+  );
+  renderCashier();
+  await advance();
+  expect(screen.getByRole('button', { name: /^Kopi/ })).toBeInTheDocument();
+
+  const filter = screen.getByRole('combobox', { name: 'Kategori' });
+  fireEvent.keyDown(filter, { key: 'ArrowDown', keyCode: 40 });
+  fireEvent.click(screen.getByRole('option', { name: 'Bumbu & Saus' }));
+  await advance();
+  expect(push).toHaveBeenLastCalledWith('/dashboard/cashier?keep=yes&category=Bumbu+%26+Saus');
+  expect(catalog).toHaveBeenLastCalledWith({
+    searchMode: 'name-or-code',
+    category: 'Bumbu & Saus',
+    search: '',
+    page: 1,
+    limit: 10,
+  });
+  expect(screen.queryByRole('button', { name: /^Kopi/ })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /^Saus Tomat/ })).toBeInTheDocument();
+  expect(screen.getByText('1 produk')).toBeInTheDocument();
+
+  fireEvent.change(screen.getByRole('textbox', { name: 'Cari nama atau kode produk' }), { target: { value: '00456' } });
+  await advance(200);
+  await advance();
+  expect(catalog).toHaveBeenLastCalledWith({
+    searchMode: 'name-or-code',
+    category: 'Bumbu & Saus',
+    search: '00456',
+    page: 1,
+    limit: 10,
+  });
+
+  fireEvent.keyDown(filter, { key: 'ArrowDown', keyCode: 40 });
+  fireEvent.click(screen.getByRole('option', { name: 'Semua kategori' }));
+  await advance();
+  expect(push).toHaveBeenLastCalledWith('/dashboard/cashier?keep=yes');
+  expect(catalog).toHaveBeenLastCalledWith({ searchMode: 'name-or-code', search: '00456', page: 1, limit: 10 });
 });
 
 test.each([{ price: 1.5 }, { stock: -1 }])('malformed catalog data %j surfaces a retry', async (invalidProduct) => {

@@ -47,7 +47,14 @@ Authentication and handled failures also carry no-store. Generation mutation doe
 Product caches; successful create/edit does. Missing sessions return the existing 401 response.
 
 The cashier catalog shows up to 10 products per page and displays stock on each
-card. Cards with zero stock are disabled. An exact barcode lookup that finds a
+card. **Semua kategori** is the default. The category selector lists categories
+from active products across all pages via authenticated `GET /api/products/categories`,
+which returns `{ data: string[] }`. The list endpoint applies the optional `category`
+as an exact stored category match alongside name/code search, before counting and
+paginating. Selecting a category resets the catalog to page one and stores the filter
+in the URL. Exact barcode scans search all categories.
+
+Cards with zero stock are disabled. An exact barcode lookup that finds a
 product with zero stock shows a warning and leaves the cart quantity untouched.
 The cart supports editing quantities directly, committing on Enter or blur. It
 caps increases at its known stock, with a warning beside a capped line. Exact

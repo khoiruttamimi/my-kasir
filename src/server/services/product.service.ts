@@ -7,6 +7,7 @@ import {
   findActiveProductByCode,
   findProductById,
   findProductByCode,
+  findProductCategories,
   findProducts,
   insertProduct,
   updateProductById,
@@ -19,10 +20,10 @@ export interface GetProductsParams {
   limit?: number;
   search?: string;
   searchMode?: string;
+  category?: string;
 }
 
-export async function getProducts({ page = 1, limit = 10, search = '', searchMode }: GetProductsParams = {}) {
-  if (searchMode === undefined) return findProducts({ page, limit, search });
+export async function getProducts({ page = 1, limit = 10, search = '', searchMode, category }: GetProductsParams = {}) {
   if (searchMode === 'exact-code') {
     const code = search.trim();
     if (!code) throw new ApiError('search must be a nonblank product code', 400);
@@ -31,13 +32,26 @@ export async function getProducts({ page = 1, limit = 10, search = '', searchMod
     const data = product ? [product] : [];
     return { data, pagination: { page: 1, limit: 1, total: data.length, totalPages: data.length } };
   }
+  if (
+    category !== undefined &&
+    (typeof category !== 'string' || !category.trim() || category.includes('\0') || [...category].length > 100)
+  ) {
+    throw new ApiError('category must contain 1–100 characters', 400);
+  }
+  const filters = category === undefined ? { page, limit, search } : { page, limit, search, category };
+  if (searchMode === undefined) return findProducts(filters);
   if (searchMode !== 'name-or-code') throw new ApiError('Unsupported search mode', 400);
   if (!Number.isSafeInteger(page) || page < 1) throw new ApiError('page must be a positive integer', 400);
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
     throw new ApiError('limit must be an integer between 1 and 100', 400);
   }
 
-  return findProducts({ page, limit, search, searchMode });
+  return findProducts({ ...filters, searchMode });
+}
+
+export async function getProductCategories() {
+  const categories = await findProductCategories();
+  return categories.map(({ category }) => category).filter((category) => category.trim());
 }
 
 export async function getProductById(id: string) {

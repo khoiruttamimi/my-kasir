@@ -36,10 +36,17 @@ export function setup(options: SetupOptions = {}) {
     },
     findProducts: async (params: import('@/server/repositories/product.repository').FindProductsParams) => {
       calls.lists.push(params);
-      const { page = 1, limit = 10 } = params;
-      const data = records.filter((row) => !row.deletedAt);
-      return { data, pagination: { page, limit, total: data.length, totalPages: Math.ceil(data.length / limit) } };
+      const { page = 1, limit = 10, category } = params;
+      const rows = records.filter((row) => !row.deletedAt && (category === undefined || row.category === category));
+      return {
+        data: rows.slice((page - 1) * limit, page * limit),
+        pagination: { page, limit, total: rows.length, totalPages: Math.ceil(rows.length / limit) },
+      };
     },
+    findProductCategories: async () =>
+      [...new Set(records.filter((row) => !row.deletedAt).map(({ category }) => category))]
+        .sort()
+        .map((category) => ({ category })),
     findProductById: async (productId: string) => records.find((row) => row.id === productId && !row.deletedAt) ?? null,
     findActiveProductByCode: async (code: string) => {
       calls.activeLookups.push(code);

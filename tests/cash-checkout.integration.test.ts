@@ -1,8 +1,8 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from '@jest/globals';
 import { neonConfig } from '@neondatabase/serverless';
 import { and, eq, inArray } from 'drizzle-orm';
-import type { CashCheckoutRequest } from '@/models/transaction';
+import type { CheckoutRequest } from '@/models/transaction';
 import { products, transactions, transactionItems } from '@/server/db/schema';
 import { withTransactionDatabase } from '@/server/db/transaction';
 import { insertTransactionWithItems } from '@/server/repositories/transaction.repository';
@@ -15,7 +15,7 @@ jest.mock('@/server/db', () => ({}));
 const testDatabaseUrl = process.env.MYKASIR_CHECKOUT_TEST_DATABASE_URL;
 const describeDatabase = testDatabaseUrl ? describe : describe.skip;
 
-describeDatabase('cash checkout against disposable PostgreSQL', () => {
+describeDatabase('cash and QRIS checkout against disposable PostgreSQL', () => {
   const cashier = { id: `checkout-test-${randomUUID()}`, name: 'Checkout test cashier' };
   const productIds: string[] = [];
   const originalUrl = process.env.DATABASE_URL;
@@ -72,13 +72,16 @@ describeDatabase('cash checkout against disposable PostgreSQL', () => {
     return id;
   }
 
-  function request(productId: string, quantity = 2): CashCheckoutRequest {
-    return {
+  function request(
+    productId: string,
+    quantity = 2,
+    paymentMethod: CheckoutRequest['paymentMethod'] = 'cash',
+  ): CheckoutRequest {
+    const payload = {
       idempotencyKey: randomUUID(),
       items: [{ productId, quantity, expectedPrice: 12000 }],
-      paymentMethod: 'cash',
-      paidAmount: 50000,
     };
+    return paymentMethod === 'cash' ? { ...payload, paymentMethod, paidAmount: 50000 } : { ...payload, paymentMethod };
   }
 
   async function readStock(id: string) {
@@ -97,53 +100,83 @@ describeDatabase('cash checkout against disposable PostgreSQL', () => {
     );
   }
 
-  test('persists an invoice and item snapshots and replays concurrent or late duplicate submissions', async () => {
+  test.each(['cash', 'qris'] as const)(
+    'persists %s and replays concurrent or late duplicate submissions',
+    async (paymentMethod) => {
+      const productId = await createProduct(2);
+      const payload = request(productId, 2, paymentMethod);
+      const [first, duplicate] = await Promise.all([
+        createTransaction(payload, cashier),
+        createTransaction(payload, cashier),
+      ]);
+      expect(first).toEqual(duplicate);
+      expect(first.invoiceNumber).toMatch(/^INV-\d{8}-\d{6,}$/);
+      const amounts = {
+        paymentMethod,
+        total: 24000,
+        paidAmount: paymentMethod === 'cash' ? 50000 : 24000,
+        changeAmount: paymentMethod === 'cash' ? 26000 : 0,
+      };
+      expect(first).toMatchObject({
+        ...amounts,
+        items: [{ productId, productName: 'Test coffee', quantity: 2, price: 12000, subtotal: 24000 }],
+      });
+      expect(await readStock(productId)).toBe(0);
+      expect(await findReceipts()).toMatchObject([amounts]);
+
+      await withTransactionDatabase((database) =>
+        database
+          .update(products)
+          .set({ price: 15000, deletedAt: new Date().toISOString() })
+          .where(eq(products.id, productId)),
+      );
+      await expect(createTransaction(payload, cashier)).resolves.toEqual(first);
+      const differentMethod = paymentMethod === 'cash' ? 'qris' : 'cash';
+      await expect(
+        createTransaction(
+          { ...request(productId, 2, differentMethod), idempotencyKey: payload.idempotencyKey },
+          cashier,
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        details: {
+          code: 'IDEMPOTENCY_CONFLICT',
+          transaction: {
+            id: first.id,
+            invoiceNumber: first.invoiceNumber,
+            paymentMethod: first.paymentMethod,
+            total: first.total,
+            paidAmount: first.paidAmount,
+            changeAmount: first.changeAmount,
+          },
+        },
+      });
+      expect(await readStock(productId)).toBe(0);
+      expect(await findReceipts(payload.idempotencyKey)).toHaveLength(1);
+    },
+  );
+
+  test('replays an invoice with a Phase 2 cash hash after the hash format changes', async () => {
     const productId = await createProduct(2);
     const payload = request(productId);
-    const [first, duplicate] = await Promise.all([
-      createTransaction(payload, cashier),
-      createTransaction(payload, cashier),
-    ]);
-    expect(first).toEqual(duplicate);
-    expect(first.invoiceNumber).toMatch(/^INV-\d{8}-\d{6,}$/);
-    expect(first).toMatchObject({
-      total: 24000,
-      paidAmount: 50000,
-      changeAmount: 26000,
-      items: [{ productId, productName: 'Test coffee', quantity: 2, price: 12000, subtotal: 24000 }],
-    });
-    expect(await readStock(productId)).toBe(0);
-    expect(await findReceipts()).toHaveLength(1);
-
+    const receipt = await createTransaction(payload, cashier);
+    const phase2Hash = createHash('sha256')
+      .update(JSON.stringify([payload.paidAmount, payload.items]))
+      .digest('hex');
     await withTransactionDatabase((database) =>
-      database
-        .update(products)
-        .set({ price: 15000, deletedAt: new Date().toISOString() })
-        .where(eq(products.id, productId)),
+      database.update(transactions).set({ requestHash: phase2Hash }).where(eq(transactions.id, receipt.id)),
     );
-    await expect(createTransaction(payload, cashier)).resolves.toEqual(first);
+    await expect(createTransaction(payload, cashier)).resolves.toEqual(receipt);
     await expect(createTransaction({ ...payload, paidAmount: 60000 }, cashier)).rejects.toMatchObject({
-      status: 409,
-      details: {
-        code: 'IDEMPOTENCY_CONFLICT',
-        transaction: {
-          id: first.id,
-          invoiceNumber: first.invoiceNumber,
-          paymentMethod: first.paymentMethod,
-          total: first.total,
-          paidAmount: first.paidAmount,
-          changeAmount: first.changeAmount,
-        },
-      },
+      details: { code: 'IDEMPOTENCY_CONFLICT' },
     });
     expect(await readStock(productId)).toBe(0);
-    expect(await findReceipts(payload.idempotencyKey)).toHaveLength(1);
   });
 
   test('concurrent checkouts with distinct keys cannot oversell the last unit', async () => {
     const productId = await createProduct(1);
     const outcomes = await Promise.allSettled([
-      createTransaction(request(productId, 1), cashier),
+      createTransaction(request(productId, 1, 'qris'), cashier),
       createTransaction(request(productId, 1), cashier),
     ]);
     expect(outcomes.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
@@ -154,22 +187,25 @@ describeDatabase('cash checkout against disposable PostgreSQL', () => {
     expect(await findReceipts()).toHaveLength(1);
   });
 
-  test('rejects a changed price and insufficient stock without touching inventory or creating an invoice', async () => {
-    const productId = await createProduct(1, 15000);
-    const payload = request(productId);
-    await expect(createTransaction(payload, cashier)).rejects.toMatchObject({
-      status: 409,
-      details: { code: 'PRICE_CHANGED', products: [{ productId, price: 15000 }] },
-    });
-    await expect(
-      createTransaction({ ...payload, items: [{ productId, quantity: 2, expectedPrice: 15000 }] }, cashier),
-    ).rejects.toMatchObject({
-      status: 409,
-      details: { code: 'INSUFFICIENT_STOCK', products: [{ productId, availableStock: 1 }] },
-    });
-    expect(await readStock(productId)).toBe(1);
-    expect(await findReceipts()).toHaveLength(0);
-  });
+  test.each(['cash', 'qris'] as const)(
+    'rejects %s price and stock conflicts without writing',
+    async (paymentMethod) => {
+      const productId = await createProduct(1, 15000);
+      const payload = request(productId, 2, paymentMethod);
+      await expect(createTransaction(payload, cashier)).rejects.toMatchObject({
+        status: 409,
+        details: { code: 'PRICE_CHANGED', products: [{ productId, price: 15000 }] },
+      });
+      await expect(
+        createTransaction({ ...payload, items: [{ productId, quantity: 2, expectedPrice: 15000 }] }, cashier),
+      ).rejects.toMatchObject({
+        status: 409,
+        details: { code: 'INSUFFICIENT_STOCK', products: [{ productId, availableStock: 1 }] },
+      });
+      expect(await readStock(productId)).toBe(1);
+      expect(await findReceipts()).toHaveLength(0);
+    },
+  );
 
   test('rolls back all decrements and the receipt if insertion of a detail fails', async () => {
     const firstProduct = await createProduct(3);

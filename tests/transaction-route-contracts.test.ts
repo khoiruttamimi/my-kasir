@@ -148,13 +148,14 @@ test('Transaction routes return validation errors without inserts and distinguis
   expect((await qris.json()).changeAmount).toBe(0);
 });
 
-test('checkout exposes authoritative price and stock conflicts through the authenticated route', async () => {
+test.each(['cash', 'qris'])('checkout %s exposes authoritative price and stock conflicts', async (paymentMethod) => {
   const h = setup();
   const checkout = {
     ...payload,
     idempotencyKey: id,
     items: [{ productId, quantity: 3, expectedPrice: 9000 }],
-    paidAmount: 50000,
+    paymentMethod,
+    paidAmount: paymentMethod === 'cash' ? 50000 : undefined,
   };
   const price = await h.collection.POST(jsonRequest(url, 'POST', checkout), undefined);
   expect(price.status).toBe(409);
@@ -171,4 +172,28 @@ test('checkout exposes authoritative price and stock conflicts through the authe
     details: { code: 'INSUFFICIENT_STOCK', products: [{ productId, availableStock: 2 }] },
   });
   expect(h.calls).toBe(0);
+});
+
+test('QRIS checkout returns the recorded method and amounts from POST and transaction history', async () => {
+  const h = setup();
+  const created = await h.collection.POST(
+    jsonRequest(url, 'POST', {
+      idempotencyKey: id,
+      paymentMethod: 'qris',
+      items: [{ productId, quantity: 2, expectedPrice: 10000 }],
+    }),
+    undefined,
+  );
+  expect(created.status).toBe(201);
+  const receipt = await created.json();
+  expect(receipt).toMatchObject({
+    invoiceNumber: 'INV-DB-1',
+    paymentMethod: 'qris',
+    total: 20000,
+    paidAmount: 20000,
+    changeAmount: 0,
+    userId: 'cashier-1',
+  });
+  const history = await h.collection.GET(new NextRequest(url), undefined);
+  expect((await history.json()).data).toEqual([receipt]);
 });

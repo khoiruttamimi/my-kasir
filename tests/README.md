@@ -1,6 +1,8 @@
 # Tests
 
 Unit tests live beside their source as `*.test.ts`. Use `*.test.tsx` when the test itself contains JSX.
+Keep feature-local utilities and their unit tests in the feature's `utils/` folder.
+Feature tests that exercise a flow across multiple modules live in that feature's `flow-tests/` folder.
 Prioritize business rules and regression-prone behavior; not every source file needs a test.
 Do not place test files in `src/app/`. Existing mocked route contract checks live in this directory.
 
@@ -34,7 +36,7 @@ The existing Product form harness simulates hooks and element trees; it does not
 These checks do not prove live Neon constraints, transaction rollback/concurrency, real authentication,
 or browser behavior. No migration, seed, or import is executed by this suite.
 
-## Cash checkout PostgreSQL integration
+## Checkout PostgreSQL integration
 
 Provision a disposable Neon branch or PostgreSQL database with the reviewed
 Drizzle migrations applied as a separate step. Set the explicit test connection
@@ -49,6 +51,6 @@ The suite inserts and cleans up its own fixture products and transactions. It is
 skipped unless `MYKASIR_CHECKOUT_TEST_DATABASE_URL` is set. For a loopback
 PostgreSQL instance exposed through a local WebSocket-to-TCP bridge, also set
 `MYKASIR_CHECKOUT_TEST_WS_PROXY` to the bridge's `host:port`. The suite exercises
-the real transaction service, repository, and PostgreSQL statements, including
-transactions on independent connections. Authentication and UI behavior are
+the real transaction service, repository, and PostgreSQL statements for cash and
+QRIS, including transactions on independent connections. Authentication and UI behavior are
 covered separately by the route contract and jsdom suites.

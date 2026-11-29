@@ -7,6 +7,7 @@ import {
   findTransactionById,
   findTransactions,
   insertTransactionWithItems,
+  type CheckoutIdentity,
 } from '@/server/repositories/transaction.repository';
 
 export interface GetTransactionsParams {
@@ -74,23 +75,29 @@ export async function createTransaction(body: unknown, cashier: { id: string; na
   const paymentMethod = payload.paymentMethod;
   if (paymentMethod !== 'cash' && paymentMethod !== 'qris')
     throw new ApiError('paymentMethod must be cash or qris', 400);
-  if (idempotencyKey && paymentMethod !== 'cash') throw new ApiError('Checkout requires cash payment', 400);
-  const paidAmount = integer(payload.paidAmount, 'paidAmount');
+  const tender = idempotencyKey && paymentMethod === 'qris' ? null : integer(payload.paidAmount, 'paidAmount');
   if (!cashier.id || cashier.id.length > 255 || !cashier.name?.trim() || cashier.name.length > 255) {
     throw new ApiError('Authenticated cashier must have an ID and name', 400);
   }
   const userName = cashier.name;
-  const checkout = idempotencyKey
-    ? {
-        key: idempotencyKey.toLowerCase(),
-        userId: cashier.id,
-        requestHash: createHash('sha256')
-          .update(
-            JSON.stringify([paidAmount, [...requestedItems].sort((a, b) => a.productId.localeCompare(b.productId))]),
-          )
-          .digest('hex'),
-      }
-    : undefined;
+  let checkout: CheckoutIdentity | undefined;
+  if (idempotencyKey) {
+    const canonicalItems = [...requestedItems].sort((a, b) => a.productId.localeCompare(b.productId));
+    checkout = {
+      key: idempotencyKey.toLowerCase(),
+      userId: cashier.id,
+      requestHash: createHash('sha256')
+        .update(JSON.stringify([paymentMethod, tender, canonicalItems]))
+        .digest('hex'),
+      // Phase 2 persisted hashes before the method was included. Keep in-flight cash retries compatible.
+      legacyCashHash:
+        paymentMethod === 'cash'
+          ? createHash('sha256')
+              .update(JSON.stringify([tender, canonicalItems]))
+              .digest('hex')
+          : undefined,
+    };
+  }
   return insertTransactionWithItems(
     requestedItems.map((item) => item.productId),
     (currentProducts) => {
@@ -140,6 +147,7 @@ export async function createTransaction(body: unknown, cashier: { id: string; na
         items.reduce((sum, item) => sum + item.subtotal, 0),
         'Transaction total',
       );
+      const paidAmount = tender ?? total;
       if (paidAmount < total) throw new ApiError('paidAmount must cover the transaction total', 400);
       if (paymentMethod === 'qris' && paidAmount !== total)
         throw new ApiError('QRIS paidAmount must equal the transaction total', 400);

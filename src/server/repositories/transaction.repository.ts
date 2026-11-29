@@ -12,7 +12,7 @@ type ItemRow = typeof transactionItems.$inferSelect;
 type ProductRow = typeof products.$inferSelect;
 export type TransactionInsert = Omit<typeof transactions.$inferInsert, 'id' | 'createdAt' | 'deletedAt'>;
 export type PreparedTransaction = { transaction: TransactionInsert; items: TransactionItem[] };
-type CheckoutIdentity = { key: string; userId: string; requestHash: string };
+export type CheckoutIdentity = { key: string; userId: string; requestHash: string; legacyCashHash?: string };
 
 function toTransaction(row: TransactionRow, items: ItemRow[]): Transaction {
   return {
@@ -112,7 +112,11 @@ export async function insertTransactionWithItems(
             .where(and(eq(transactions.userId, checkout.userId), eq(transactions.idempotencyKey, checkout.key)))
             .limit(1);
           if (previous) {
-            if (previous.requestHash !== checkout.requestHash) {
+            const matchesLegacyCash =
+              checkout.legacyCashHash !== undefined &&
+              previous.paymentMethod === 'cash' &&
+              previous.requestHash === checkout.legacyCashHash;
+            if (previous.requestHash !== checkout.requestHash && !matchesLegacyCash) {
               const { id, invoiceNumber, paymentMethod, total, paidAmount, changeAmount } = previous;
               throw new ApiError('Checkout key already used with a different request', 409, {
                 code: 'IDEMPOTENCY_CONFLICT',

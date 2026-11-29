@@ -136,6 +136,49 @@ test('cashier browse and search keep active rows, bind literal patterns, and pag
   expect(filters[4].sql).not.toContain('"products"."code"');
   expect(filters[4].params).toEqual([`%${search.trim()}%`]);
   expect(orders[2]).toEqual(['"products"."created_at" desc']);
+
+  const category = "Bumbu & Saus 100%_ '";
+  await repository.findProducts({ searchMode: 'name-or-code', search, category });
+  for (const filter of filters.slice(6)) {
+    expect(filter.sql).toContain('"products"."category" = $1');
+    expect(filter.sql).not.toContain(category);
+    expect(filter.params).toEqual([category, literalPattern, literalPattern]);
+  }
+  expect(filters[6]).toEqual(filters[7]);
+});
+
+test('lists distinct categories from active rows independently of catalog pagination', async () => {
+  const schema = loadSource<typeof import('@/server/db/schema')>('src/server/db/schema.ts');
+  const dialect = new PgDialect();
+  const rows = [{ category: 'Bumbu' }, { category: 'Makanan' }];
+  const repository = loadSource<typeof import('@/server/repositories/product.repository')>(
+    'src/server/repositories/product.repository.ts',
+    {
+      'server-only': {},
+      '@/server/db/schema': schema,
+      '@/server/db': {
+        db: {
+          selectDistinct(fields: unknown) {
+            expect(fields).toEqual({ category: schema.products.category });
+            return {
+              from: () => ({
+                where(predicate: import('drizzle-orm').SQL) {
+                  expect(dialect.sqlToQuery(predicate).sql).toBe('"products"."deleted_at" is null');
+                  return {
+                    orderBy: async (order: import('drizzle-orm').SQL) => {
+                      expect(dialect.sqlToQuery(order).sql).toBe('"products"."category" asc');
+                      return rows;
+                    },
+                  };
+                },
+              }),
+            };
+          },
+        },
+      },
+    },
+  );
+  expect(await repository.findProductCategories()).toEqual(rows);
 });
 
 test('exact cashier lookup binds a lowercased code to the indexed expression and excludes deleted rows', async () => {

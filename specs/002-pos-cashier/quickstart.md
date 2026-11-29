@@ -34,13 +34,13 @@ Confirm the focused Jest cases below when reviewing A1, U1, and E1:
   100 succeed. Invalid values 0, 1.5, abc, and over-limit 101 return HTTP 400 with
   `limit must be an integer between 1 and 100`. Check that 101 still follows the existing
   behavior on a request without `searchMode`.
-- **U1** — In `src/features/dashboard/cashier/container.test.tsx`, use a deferred request and
+- **U1** — In `src/features/dashboard/cashier/flow-tests/barcode-scan.test.tsx`, use a deferred request and
   controlled time to reach the 10-second timeout. Check timeout and network failure independently.
   Repeat with an HTTP 500 response. All three failures unlock the field, keep the code, and
   expose **Coba lagi**. Verify that repeated Enter
   during the lookup adds nothing extra, a timed-out reply cannot add later, and retry adds
   exactly one unit without retyping.
-- **E1** — In `src/features/dashboard/cashier/catalog-search.test.tsx`, start A and then B.
+- **E1** — In `src/features/dashboard/cashier/flow-tests/catalog-search.test.tsx`, start A and then B.
   Resolve B before A. Assert that previous cards are unselectable as soon as the term changes
   and that A's late response cannot displace or restore cards alongside B's results.
 

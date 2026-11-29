@@ -12,8 +12,9 @@ export const GET = withAuth(async (request) =>
     const limit = Number(searchParams.get('limit') ?? 10);
     const search = searchParams.get('search') ?? '';
     const searchMode = searchParams.get('searchMode') ?? undefined;
+    const category = searchParams.get('category') ?? undefined;
 
-    const products = await getProducts({ page, limit, search, searchMode });
+    const products = await getProducts({ page, limit, search, searchMode, category });
 
     return NextResponse.json(
       products,

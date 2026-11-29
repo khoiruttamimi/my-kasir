@@ -3,7 +3,7 @@ import { BaseParams, BaseResponse } from '@/types/base';
 import { fetcher } from '@/utils/api';
 
 export function getProducts(
-  params: BaseParams & { searchMode?: 'name-or-code' | 'exact-code' },
+  params: BaseParams & { searchMode?: 'name-or-code' | 'exact-code'; category?: string },
   init?: RequestInit,
 ): Promise<BaseResponse<Product[]>> {
   const searchParams = new URLSearchParams();
@@ -23,9 +23,15 @@ export function getProducts(
   if (params.searchMode) {
     searchParams.set('searchMode', params.searchMode);
   }
+  if (params.category !== undefined) {
+    searchParams.set('category', params.category);
+  }
 
   return fetcher(`/api/products?${searchParams.toString()}`, init);
 }
+
+export const getProductCategories = (): Promise<Pick<BaseResponse<string[]>, 'data'>> =>
+  fetcher('/api/products/categories');
 
 export const createProduct = (payload: CreateProductPayload): Promise<Product> => {
   return fetcher<Product>('/api/products', {

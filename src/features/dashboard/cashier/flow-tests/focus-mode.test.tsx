@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import DashboardLayout from '@/components/dashboard-layout';
 import { getProducts } from '@/features/dashboard/products/api/product.api';
-import CashierContainer from './container';
+import CashierContainer from '../container';
 
 let pathname = '/dashboard/cashier';
 let viewportWidth = 1440;
@@ -19,7 +19,10 @@ jest.mock('next/navigation', () => ({
 jest.mock('next-auth/react', () => ({
   useSession: () => ({ data: { user: { name: 'Kasir Uji', role: 'cashier' } }, status: 'authenticated' }),
 }));
-jest.mock('@/features/dashboard/products/api/product.api', () => ({ getProducts: jest.fn() }));
+jest.mock('@/features/dashboard/products/api/product.api', () => ({
+  getProducts: jest.fn(),
+  getProductCategories: async () => ({ data: ['Minuman'] }),
+}));
 
 // Rendering the full Ant Design shell and resolving accessibility roles is slow in jsdom.
 jest.setTimeout(20_000);
@@ -100,6 +103,8 @@ async function chooseSearch(value: string) {
 test('focus mode preserves the same workspace and restores the prior dashboard sidebar state', async () => {
   mountDashboard();
   expect(screen.getByRole('banner')).toBeInTheDocument();
+  const cashierName = within(screen.getByRole('region', { name: 'Kasir' })).getByText('Kasir Uji');
+  expect(cashierName).toBeVisible();
   expect(screen.getByRole('menu')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Tutup sidebar' }));
   expect(screen.getByRole('button', { name: 'Buka sidebar' })).toHaveAttribute('aria-expanded', 'false');
@@ -116,6 +121,7 @@ test('focus mode preserves the same workspace and restores the prior dashboard s
   expect(screen.getByRole('button', { name: 'Keluar layar penuh' })).toBe(toggle);
   expect(toggle).toHaveFocus();
   expect(screen.queryByRole('banner', { hidden: true })).not.toBeInTheDocument();
+  expect(cashierName).toBeVisible();
   expect(screen.queryByRole('menu', { hidden: true })).not.toBeInTheDocument();
   expect(searchInput()).toBe(search);
   expect(search).toHaveValue('Kopi');
@@ -127,6 +133,7 @@ test('focus mode preserves the same workspace and restores the prior dashboard s
   expect(screen.getByRole('button', { name: 'Layar penuh' })).toBe(toggle);
   expect(toggle).toHaveFocus();
   expect(screen.getByRole('banner')).toBeInTheDocument();
+  expect(cashierName).toBeVisible();
   expect(screen.getByRole('button', { name: 'Buka sidebar' })).toHaveAttribute('aria-expanded', 'false');
   expect(searchInput()).toBe(search);
   expect(screen.getByText('2 item')).toBeInTheDocument();

@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { and, desc, eq, ilike, isNull, isNotNull, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, isNull, isNotNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { CreateProductPayload } from '@/models/product';
 
 import { db } from '@/server/db';
@@ -11,9 +11,16 @@ export interface FindProductsParams {
   limit?: number;
   search?: string;
   searchMode?: 'name-or-code';
+  category?: string;
 }
 
-export async function findProducts({ page = 1, limit = 10, search = '', searchMode }: FindProductsParams = {}) {
+export async function findProducts({
+  page = 1,
+  limit = 10,
+  search = '',
+  searchMode,
+  category,
+}: FindProductsParams = {}) {
   const safePage = Math.max(page, 1);
   const safeLimit = Math.max(limit, 1);
 
@@ -22,7 +29,10 @@ export async function findProducts({ page = 1, limit = 10, search = '', searchMo
 
   const searchesCode = searchMode === 'name-or-code';
   const order = [desc(products.createdAt)];
-  let where: SQL | undefined = isNull(products.deletedAt);
+  let where: SQL | undefined = and(
+    isNull(products.deletedAt),
+    category === undefined ? undefined : eq(products.category, category),
+  );
   if (normalizedSearch) {
     // PostgreSQL uses backslash to escape literal wildcard characters in LIKE patterns.
     const term = searchesCode ? normalizedSearch.replace(/[\\%_]/g, '\\$&') : normalizedSearch;
@@ -58,6 +68,14 @@ export async function findProducts({ page = 1, limit = 10, search = '', searchMo
       totalPages: Math.ceil(total / safeLimit),
     },
   };
+}
+
+export async function findProductCategories() {
+  return db
+    .selectDistinct({ category: products.category })
+    .from(products)
+    .where(isNull(products.deletedAt))
+    .orderBy(asc(products.category));
 }
 
 export async function findProductById(id: string) {

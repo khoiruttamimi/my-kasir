@@ -52,6 +52,25 @@
   line-height: 1.15;
 }
 
+.pageIdentity {
+  max-width: 100%;
+}
+
+.pageTitle {
+  min-width: 0;
+}
+
+.cashierName {
+  display: block;
+  max-width: 18rem;
+  overflow: hidden;
+  color: #d9eadb;
+  font-size: 0.8125rem;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .pageIcon {
   display: grid;
   flex: 0 0 38px;
@@ -175,7 +194,14 @@
   font-size: 0.8125rem;
 }
 
+.catalogFilters {
+  display: grid;
+  gap: 10px 14px;
+  align-items: start;
+}
+
 .search,
+.categoryFilter,
 .paymentField {
   display: grid;
   min-width: 0;
@@ -183,9 +209,20 @@
 }
 
 .search label,
+.categoryFilter label,
 .paymentField label {
   color: var(--cashier-ink);
   font-weight: 700;
+}
+
+.categoryFilter :global(.ant-select) {
+  width: 100%;
+  min-height: 44px;
+}
+
+.categoryFilter .categoryRetry {
+  justify-self: start;
+  padding-inline: 0;
 }
 
 .search :global(.ant-input-affix-wrapper),
@@ -578,6 +615,24 @@
   margin-top: 12px;
 }
 
+.paymentMethods {
+  text-align: center;
+}
+
+.qrisPayment {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+
+  img {
+    width: min(100%, 13rem, 32dvh);
+    height: auto;
+    border: 1px solid var(--cashier-border);
+    border-radius: 12px;
+  }
+}
+
 .paymentActions {
   display: grid;
   gap: 8px;
@@ -793,6 +848,10 @@
 }
 
 @container product-catalog (min-width: 33rem) {
+  .catalogFilters {
+    grid-template-columns: minmax(0, 1fr) minmax(10rem, 0.5fr);
+  }
+
   .grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }

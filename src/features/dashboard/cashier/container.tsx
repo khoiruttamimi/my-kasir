@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, useTransition, type KeyboardEvent } from 'react';
-import { Alert, Button, Input, Pagination, Typography, type InputRef } from 'antd';
+import { Alert, Button, Input, Pagination, Select, Typography, type InputRef } from 'antd';
 import idID from 'antd/locale/id_ID';
 import {
   BarcodeOutlined,
@@ -12,18 +12,19 @@ import {
   ShoppingCartOutlined,
   WalletOutlined,
 } from '@ant-design/icons';
-import { useDashboardFocusMode } from '@/components/dashboard-layout/focus-mode';
+import { useDashboardCashier } from '@/components/dashboard-layout/cashier-context';
 import { useQueryParams } from '@/hooks/use-query-params';
 import { formatRupiah } from '@/utils/format-money';
 import CartPanel from './components/cart-panel';
-import CashPaymentModal from './components/cash-payment-modal';
 import CheckoutSuccessModal from './components/checkout-success-modal';
+import PaymentModal from './components/payment-modal';
 import ProductGrid from './components/product-grid';
 import { useCartViewport } from './hooks/use-cart-viewport';
-import { useCashCheckout } from './hooks/use-cash-checkout';
 import { useCashierCart } from './hooks/use-cashier-cart';
+import { useCheckout } from './hooks/use-checkout';
 import {
   ScanLookupTimeout,
+  useCashierCategories,
   useCashierCodeLookup,
   useCashierProducts,
   type CashierProduct,
@@ -56,10 +57,10 @@ export default function CashierContainer() {
   const [pagePending, startPageTransition] = useTransition();
   const cartHeading = useRef<HTMLElement>(null);
   const { cashierRef, toolbarRef } = useCartViewport();
-  const focusMode = useDashboardFocusMode();
+  const dashboard = useDashboardCashier();
   const { getParam, setParams } = useQueryParams();
   const { addProduct, updatePrices, updateStocks, ...cart } = useCashierCart();
-  const checkout = useCashCheckout({
+  const checkout = useCheckout({
     ...cart,
     updatePrices,
     updateStocks,
@@ -72,6 +73,7 @@ export default function CashierContainer() {
   });
   const lookupCode = useCashierCodeLookup();
   const term = search.trim();
+  const category = getParam('category') || undefined;
   const requestedPage = Number(getParam('page'));
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
 
@@ -90,8 +92,14 @@ export default function CashierContainer() {
   );
 
   const changingQuery = term !== debouncedTerm || pagePending;
+  const categories = useCashierCategories();
+  const categoryOptions = [
+    { value: '', label: 'Semua kategori' },
+    ...(categories.data ?? []).map((value) => ({ value, label: value })),
+  ];
+  if (category && !categories.data?.includes(category)) categoryOptions.push({ value: category, label: category });
   const { data, isPending, isError, isFetching, refetch } = useCashierProducts(
-    { page, limit: PAGE_SIZE, search: debouncedTerm },
+    { page, limit: PAGE_SIZE, search: debouncedTerm, category },
     !changingQuery,
   );
   const loading = changingQuery || isPending || (isError && isFetching);
@@ -102,12 +110,17 @@ export default function CashierContainer() {
   }
 
   function changeSearch(value: string) {
-    if (scanRequest.current || checkout.isLocked()) return;
+    if (scanRequest.current || checkout.isLocked() || pagePending) return;
     setSearch(value);
     setScanStatus(null);
-    if (value.trim() !== term && (getParam('page') !== null || pagePending)) {
+    if (value.trim() !== term && getParam('page') !== null) {
       changePage(1);
     }
+  }
+
+  function changeCategory(value: string) {
+    if (scanRequest.current || checkout.isLocked() || pagePending || value === (category ?? '')) return;
+    startPageTransition(() => setParams({ category: value || null, page: null }));
   }
 
   function selectProduct(product: CashierProduct, source: 'catalog' | 'scan' = 'catalog') {
@@ -125,7 +138,7 @@ export default function CashierContainer() {
 
   async function submitScan(value: string) {
     const code = value.trim();
-    if (!code || scanRequest.current || checkout.isLocked()) return;
+    if (!code || scanRequest.current || checkout.isLocked() || pagePending) return;
 
     const controller = new AbortController();
     scanRequest.current = controller;
@@ -140,7 +153,7 @@ export default function CashierContainer() {
       }
       if (!selectProduct(product, 'scan')) return;
       setSearch('');
-      if (getParam('page') !== null || pagePending) changePage(1);
+      if (getParam('page') !== null) changePage(1);
     } catch (error) {
       if (scanRequest.current !== controller) return;
       if (error instanceof ScanLookupTimeout) setScanStatus('timeout');
@@ -173,7 +186,7 @@ export default function CashierContainer() {
   const canRetry = scanStatus === 'timeout' || scanStatus === 'network' || scanStatus === 'failure';
   const showStockWarning = scanStatus === 'outOfStock' || scanStatus === 'stockLimit';
   const scanPending = scanStatus === 'pending';
-  const focusLabel = focusMode?.active ? 'Keluar layar penuh' : 'Layar penuh';
+  const focusLabel = dashboard?.focusMode ? 'Keluar layar penuh' : 'Layar penuh';
 
   return (
     <section ref={cashierRef} className={styles.cashier} lang="id" aria-labelledby="cashier-title">
@@ -182,9 +195,16 @@ export default function CashierContainer() {
           <span className={styles.pageIcon}>
             <ShopOutlined aria-hidden="true" />
           </span>
-          <Typography.Title level={2} id="cashier-title">
-            Kasir
-          </Typography.Title>
+          <div className={styles.pageTitle}>
+            <Typography.Title level={2} id="cashier-title">
+              Kasir
+            </Typography.Title>
+            {dashboard?.userName && (
+              <span className={styles.cashierName} title={dashboard.userName}>
+                {dashboard.userName}
+              </span>
+            )}
+          </div>
           <span className={styles.itemCount}>{cart.totalItems} item</span>
         </div>
         <div className={styles.toolbar}>
@@ -205,21 +225,22 @@ export default function CashierContainer() {
             aria-label="Ke pencarian produk"
             title="Ke pencarian produk"
             onClick={focusSearch}
+            style={{ width: 40 }}
           />
-          {focusMode && (
+          {dashboard && (
             <Button
               className={styles.focusToggle}
               aria-label={focusLabel}
               title={focusLabel}
-              aria-pressed={focusMode.active}
+              aria-pressed={dashboard.focusMode}
               icon={
-                focusMode.active ? (
+                dashboard.focusMode ? (
                   <FullscreenExitOutlined aria-hidden="true" />
                 ) : (
                   <FullscreenOutlined aria-hidden="true" />
                 )
               }
-              onClick={focusMode.toggle}
+              onClick={dashboard.toggleFocusMode}
             >
               <span className={styles.focusToggleLabel}>{focusLabel}</span>
             </Button>
@@ -238,24 +259,44 @@ export default function CashierContainer() {
             </Typography.Title>
             {pagination && <span className={styles.catalogCount}>{pagination.total} produk</span>}
           </div>
-          <div className={styles.search}>
-            <label htmlFor="cashier-search">Cari nama atau kode produk</label>
-            <Input
-              ref={searchInput}
-              id="cashier-search"
-              size="large"
-              prefix={<SearchOutlined aria-hidden="true" />}
-              aria-describedby="cashier-search-hint"
-              value={search}
-              readOnly={scanStatus === 'pending' || checkout.locked}
-              onChange={(event) => changeSearch(event.target.value)}
-              onKeyDown={handleScanKey}
-              allowClear
-            />
-            <span className={styles.searchHint} id="cashier-search-hint">
-              <BarcodeOutlined aria-hidden="true" />
-              Pindai barcode atau ketik kode lalu tekan Enter.
-            </span>
+          <div className={styles.catalogFilters}>
+            <div className={styles.search}>
+              <label htmlFor="cashier-search">Cari nama atau kode produk</label>
+              <Input
+                ref={searchInput}
+                id="cashier-search"
+                size="large"
+                prefix={<SearchOutlined aria-hidden="true" />}
+                aria-describedby="cashier-search-hint"
+                value={search}
+                readOnly={scanPending || checkout.locked || pagePending}
+                onChange={(event) => changeSearch(event.target.value)}
+                onKeyDown={handleScanKey}
+                allowClear
+              />
+              <span className={styles.searchHint} id="cashier-search-hint">
+                <BarcodeOutlined aria-hidden="true" />
+                Pindai barcode atau ketik kode lalu tekan Enter.
+              </span>
+            </div>
+            <div className={styles.categoryFilter}>
+              <label htmlFor="cashier-category">Kategori</label>
+              <Select<string>
+                id="cashier-category"
+                size="large"
+                virtual={false}
+                value={category ?? ''}
+                options={categoryOptions}
+                loading={categories.isFetching}
+                disabled={scanPending || checkout.locked || pagePending}
+                onChange={changeCategory}
+              />
+              {categories.isError && !categories.isFetching && (
+                <Button type="link" className={styles.categoryRetry} onClick={() => void categories.refetch()}>
+                  Muat ulang kategori
+                </Button>
+              )}
+            </div>
           </div>
           <div role={showStockWarning ? undefined : 'status'} className={styles.feedback}>
             {showStockWarning ? (
@@ -345,7 +386,7 @@ export default function CashierContainer() {
         </CartPanel>
       </div>
       {!checkout.receipt && (
-        <CashPaymentModal
+        <PaymentModal
           open={paymentOpen}
           checkout={checkout}
           total={cart.grandTotal}

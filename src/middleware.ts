@@ -4,7 +4,7 @@ export function middleware(req: NextRequest) {
   const url = req.nextUrl;
 
   if (url.pathname === '/') {
-    url.pathname = '/dashboard/products';
+    url.pathname = '/dashboard/cashier';
     return NextResponse.redirect(url);
   }
 }

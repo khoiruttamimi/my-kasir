@@ -1,14 +1,14 @@
-import type { CashCheckoutReceipt, CashCheckoutRequest, CheckoutConflict } from '@/models/transaction';
+import type { CheckoutConflict, CheckoutReceipt, CheckoutRequest } from '@/models/transaction';
 import { ApiError, fetcher } from '@/utils/api';
-import { isCashAmount } from '../cash-payment';
+import { isCashAmount } from '../utils/cash-payment';
 
 const CHECKOUT_TIMEOUT_MS = 15_000;
 
 export class CheckoutTimeout extends Error {}
 
-export type CashCheckoutResult = { transaction: CashCheckoutReceipt; recovered: boolean };
+export type CheckoutResult = { transaction: CheckoutReceipt; recovered: boolean };
 
-export async function createCashCheckout(payload: CashCheckoutRequest): Promise<CashCheckoutResult> {
+export async function createCheckout(payload: CheckoutRequest): Promise<CheckoutResult> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
@@ -29,7 +29,11 @@ export async function createCashCheckout(payload: CashCheckoutRequest): Promise<
       }),
       timeout,
     ]);
-    if (!isCashReceipt(transaction) || transaction.paidAmount !== payload.paidAmount) {
+    if (
+      !isCheckoutReceipt(transaction) ||
+      transaction.paymentMethod !== payload.paymentMethod ||
+      (payload.paymentMethod === 'cash' && transaction.paidAmount !== payload.paidAmount)
+    ) {
       throw new Error('Invalid checkout response');
     }
     return { transaction, recovered: false };
@@ -46,17 +50,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function isCashReceipt(value: unknown): value is CashCheckoutReceipt {
+function isCheckoutReceipt(value: unknown): value is CheckoutReceipt {
   return (
     isRecord(value) &&
     typeof value.id === 'string' &&
     typeof value.invoiceNumber === 'string' &&
     Boolean(value.invoiceNumber.trim()) &&
-    value.paymentMethod === 'cash' &&
+    (value.paymentMethod === 'cash' || value.paymentMethod === 'qris') &&
     isCashAmount(value.total) &&
     isCashAmount(value.paidAmount) &&
     isCashAmount(value.changeAmount) &&
-    value.changeAmount === value.paidAmount - value.total
+    value.changeAmount === value.paidAmount - value.total &&
+    (value.paymentMethod === 'cash' || value.changeAmount === 0)
   );
 }
 
@@ -90,5 +95,5 @@ export function getCheckoutConflict(error: unknown): CheckoutConflict | null {
   ) {
     return { code, productIds };
   }
-  return code === 'IDEMPOTENCY_CONFLICT' && isCashReceipt(transaction) ? { code, transaction } : null;
+  return code === 'IDEMPOTENCY_CONFLICT' && isCheckoutReceipt(transaction) ? { code, transaction } : null;
 }

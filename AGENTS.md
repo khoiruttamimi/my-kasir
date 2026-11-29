@@ -9,6 +9,9 @@ and governance. This file provides practical repository guidance; preserve the e
   Pages compose feature containers; keep business logic out of route handlers.
 - `src/features/`: auth and dashboard features. Each dashboard feature keeps its
   `container.tsx`, components, `api/*.api.ts` request functions, and `hooks/use-*.ts` together.
+  Keep feature-local utilities and their unit tests in the feature's `utils/` folder.
+  Put tests that exercise a flow across multiple modules in the feature's `flow-tests/` folder.
+  Create these folders as needed.
 - `src/components/`: reusable UI, including `antd-wrapper`, `pagination-table`, and
   `dashboard-layout`. Reuse Ant Design and the theme in `src/app/layout.tsx`.
 - `src/hooks/`, `src/providers/`: shared hooks and providers. Use `use-query-params.ts`
@@ -20,7 +23,8 @@ and governance. This file provides practical repository guidance; preserve the e
 - `src/server/db/`: Drizzle schema and Neon connections. `index.ts` uses HTTP;
   `transaction.ts` supplies an operation-scoped WebSocket pool for interactive transactions.
 - `drizzle/`: migrations and metadata; `scripts/`: guarded data tools; `docs/`: migration,
-  import, and seed instructions; `tests/`: shared test helpers and route contract tests. Unit tests live beside the tested source as `.test.ts`.
+  import, and seed instructions; `tests/`: shared test helpers and route contract tests.
+  Keep unit tests beside the source they cover as `.test.ts` files. Use `.test.tsx` for tests containing JSX.
   Retained `src/server/data/` JSON is not the runtime store for Product, User, or Transaction.
 
 ## Coding and reuse
