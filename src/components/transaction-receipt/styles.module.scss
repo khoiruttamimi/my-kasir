@@ -1,0 +1,97 @@
+.printRoot {
+  display: none;
+}
+
+.receipt {
+  width: min(100%, 48mm);
+  margin-inline: auto;
+  background: #fff;
+  color: #000;
+  font:
+    10.5px/1.4 ui-monospace,
+    Consolas,
+    'Liberation Mono',
+    monospace;
+  overflow-wrap: anywhere;
+
+  :where(h2, p, ul, dl, dd) {
+    margin: 0;
+  }
+}
+
+.header,
+.footer {
+  text-align: center;
+}
+
+.header h2 {
+  margin-bottom: 1mm;
+  font-size: 1.45em;
+}
+
+.items,
+.payment,
+.footer {
+  margin-top: 2mm;
+  padding-top: 2mm;
+  border-top: 1px dashed currentColor;
+}
+
+.items {
+  padding-inline: 0;
+  list-style: none;
+}
+
+.item + .item {
+  margin-top: 1mm;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.75em;
+}
+
+.amount {
+  margin-inline-start: auto;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.total {
+  font-weight: 700;
+}
+
+@media print {
+  @page my-kasir-receipt-58 {
+    size: 58mm 200mm;
+    margin: 4mm 5mm;
+  }
+
+  // The receipt is a direct body child, outside Ant Design's modal and scroll containers.
+  html:has(> body > .printRoot),
+  body:has(> .printRoot) {
+    max-width: none;
+    overflow: visible !important;
+  }
+
+  body:has(> .printRoot) > :not(.printRoot) {
+    display: none !important;
+  }
+
+  .printRoot {
+    display: block;
+    page: my-kasir-receipt-58;
+  }
+
+  .header,
+  .item,
+  .summary {
+    break-inside: avoid;
+  }
+
+  .summary {
+    display: flow-root;
+  }
+}

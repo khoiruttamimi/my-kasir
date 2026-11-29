@@ -1,4 +1,5 @@
 import { Alert, Button, Col, Flex, Modal, Space, Table, Tag } from 'antd';
+import ReceiptPrintAction from '@/components/transaction-receipt/receipt-print-action';
 import type { TransactionItem } from '@/models/transaction';
 import { formatRupiah } from '@/utils/format-money';
 import { formatDateTime } from '@/utils/format-date';
@@ -8,7 +9,7 @@ import { Text } from '@/components/antd-wrapper';
 type ModalTransactionDetailProps = { transactionId?: string; onClose: () => void };
 
 export default function ModalTransactionDetail({ transactionId, onClose }: ModalTransactionDetailProps) {
-  const { data, isPending, error, refetch } = useGetTransaction(transactionId);
+  const { data, isPending, isFetching, error, refetch } = useGetTransaction(transactionId);
 
   return (
     <Modal
@@ -17,7 +18,12 @@ export default function ModalTransactionDetail({ transactionId, onClose }: Modal
       onCancel={onClose}
       title="Transaction Detail"
       width={700}
-      footer={<Button onClick={onClose}>Close</Button>}
+      footer={
+        <Flex gap={8} wrap justify="end">
+          {transactionId && data && !error && <ReceiptPrintAction transaction={data} />}
+          <Button onClick={onClose}>Close</Button>
+        </Flex>
+      }
       loading={isPending}
     >
       {error ? (
@@ -25,7 +31,11 @@ export default function ModalTransactionDetail({ transactionId, onClose }: Modal
           type="error"
           showIcon
           message={error.message}
-          action={<Button onClick={() => refetch()}>Retry</Button>}
+          action={
+            <Button loading={isFetching} onClick={() => refetch()}>
+              Retry
+            </Button>
+          }
         />
       ) : data ? (
         <Space direction="vertical" size={16} style={{ width: '100%' }}>

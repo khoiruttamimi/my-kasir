@@ -10,10 +10,11 @@ import CashierContainer from '../container';
 
 let pathname = '/dashboard/cashier';
 let viewportWidth = 1440;
+const push = jest.fn();
 
 jest.mock('next/navigation', () => ({
   usePathname: () => pathname,
-  useRouter: () => ({ push: jest.fn() }),
+  useRouter: () => ({ push }),
   useSearchParams: () => new URLSearchParams(),
 }));
 jest.mock('next-auth/react', () => ({
@@ -162,6 +163,25 @@ test('opening and closing the sidebar at 375 px keeps the cashier mounted and al
   expect(search).toHaveFocus();
   fireEvent.click(cart().getByRole('button', { name: 'Tambah jumlah Kopi' }));
   expect(screen.getByText('2 item')).toBeInTheDocument();
+});
+
+test('choosing another menu on mobile closes the sidebar and keeps the destination visible', async () => {
+  viewportWidth = 375;
+  const { navigate } = mountDashboard();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Buka sidebar' }));
+  await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: /Products/ })));
+  expect(push).toHaveBeenCalledWith('/dashboard/products');
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+
+  await act(async () => navigate('/dashboard/products'));
+  const destination = screen.getByRole('heading', { name: 'Halaman produk' });
+  expect(destination).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Buka sidebar' })).toHaveAttribute('aria-expanded', 'false');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Buka sidebar' }));
+  expect(screen.getByRole('menu')).toBeVisible();
+  expect(destination).toBeVisible();
 });
 
 test('leaving the cashier restores the shell and returning starts in normal mode', async () => {

@@ -633,9 +633,14 @@
   }
 }
 
-.paymentActions {
+.paymentActions,
+.receiptActions {
   display: grid;
   gap: 8px;
+}
+
+.receiptActions {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .paymentField :global(.ant-input) {
@@ -705,7 +710,7 @@
 .cart .payButton,
 .paymentActions .payButton,
 .paymentActions .backToCart,
-.receiptModal .payButton {
+.receiptActions > :global(.ant-btn) {
   min-height: 46px;
   height: auto;
   padding: 8px 12px;

@@ -13,13 +13,14 @@ import { DashboardCashierContext } from './cashier-context';
 import styles from './styles.module.scss';
 
 const { Header, Sider, Content } = Layout;
-const SIDER_WITH = 230;
-const SIDER_COLLAPSED_WITH = 80;
+const SIDER_WIDTH = 230;
+const SIDER_COLLAPSED_WIDTH = 80;
 const HEADER_HEIGHT = 64;
 const PADDING_CONTENT = 12;
 
 export default function DashboardLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  const [sidebarPreference, setSidebarPreference] = useState<boolean>();
+  const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const { data: session } = useSession();
   const { modal } = App.useApp();
@@ -29,9 +30,10 @@ export default function DashboardLayout({ children }: Readonly<{ children: React
   const pathname = usePathname();
   const layout = Grid.useBreakpoint();
   const isCashier = pathname === '/dashboard/cashier';
+  const isMobile = layout.xs === true;
   const active = isCashier && focusMode;
-  const collapsed = sidebarPreference ?? (isCashier && layout.xs === true);
-  const showSidebar = !active && !(isCashier && collapsed && !layout.lg);
+  const collapsed = isMobile ? !mobileSidebarOpen : desktopSidebarCollapsed;
+  const showSidebar = !active && (!collapsed || layout.lg === true);
   const {
     token: { colorBgContainer, borderRadiusLG },
   } = theme.useToken();
@@ -54,17 +56,17 @@ export default function DashboardLayout({ children }: Readonly<{ children: React
   };
 
   return (
-    <Layout className={isCashier ? styles.cashierShell : undefined}>
+    <Layout className={styles.shell} hasSider={showSidebar && !isMobile}>
       {showSidebar && (
         <Sider
-          className={isCashier ? styles.cashierSidebar : undefined}
+          className={styles.sidebar}
+          data-mobile-open={mobileSidebarOpen}
           trigger={null}
           collapsible
           collapsed={collapsed}
-          style={isCashier ? undefined : { height: '100vh' }}
           breakpoint="lg"
-          width={SIDER_WITH}
-          collapsedWidth={layout.lg ? SIDER_COLLAPSED_WITH : 0}
+          width={SIDER_WIDTH}
+          collapsedWidth={layout.lg ? SIDER_COLLAPSED_WIDTH : 0}
         >
           <div style={{ height: HEADER_HEIGHT, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <Image
@@ -72,21 +74,24 @@ export default function DashboardLayout({ children }: Readonly<{ children: React
               alt="logo"
               width={1024}
               height={1024}
-              sizes={`${collapsed ? SIDER_COLLAPSED_WITH : SIDER_WITH}px`}
+              sizes={`${collapsed ? SIDER_COLLAPSED_WIDTH : SIDER_WIDTH}px`}
               loading="eager"
               style={{ margin: '12px 0', height: 48, width: '70%', objectFit: 'cover' }}
             />
           </div>
           <Menu
+            className={styles.sidebarMenu}
             mode="inline"
             selectedKeys={[pathname]}
-            style={isCashier ? { overflowY: 'auto', maxHeight: 'calc(100% - 64px)' } : { overflowY: 'auto' }}
             items={getMenus(isHaveAccess)}
-            onClick={({ key }) => router.push(key)}
+            onClick={({ key }) => {
+              if (isMobile) setMobileSidebarOpen(false);
+              router.push(key);
+            }}
           />
         </Sider>
       )}
-      <Layout className={isCashier ? styles.cashierMain : undefined}>
+      <Layout className={styles.main}>
         {!active && (
           <Header style={{ padding: 0, background: colorBgContainer, height: HEADER_HEIGHT }} className="flex-between">
             <Button
@@ -94,7 +99,10 @@ export default function DashboardLayout({ children }: Readonly<{ children: React
               icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
               aria-label={collapsed ? 'Buka sidebar' : 'Tutup sidebar'}
               aria-expanded={!collapsed}
-              onClick={() => setSidebarPreference(!collapsed)}
+              onClick={() => {
+                if (isMobile) setMobileSidebarOpen((open) => !open);
+                else setDesktopSidebarCollapsed((current) => !current);
+              }}
               style={{ fontSize: 16, width: 64, height: '100%' }}
             />
             <Space className="pr-16" size={14} align="center">
@@ -146,7 +154,7 @@ export default function DashboardLayout({ children }: Readonly<{ children: React
                     background: colorBgContainer,
                     borderRadius: borderRadiusLG,
                     minHeight: `calc(100vh - ${HEADER_HEIGHT + 2 * PADDING_CONTENT}px)`,
-                    minWidth: `calc(100vw - ${(collapsed ? SIDER_COLLAPSED_WITH : SIDER_WITH) + 2 * PADDING_CONTENT}px)`,
+                    minWidth: '100%',
                     width: 'fit-content',
                     transition: 'all 0.2s',
                   }
@@ -163,7 +171,7 @@ export default function DashboardLayout({ children }: Readonly<{ children: React
                   : null
               }
             >
-              {!isCashier && layout.xs && !collapsed ? null : children}
+              {children}
             </DashboardCashierContext.Provider>
           </div>
         </Content>

@@ -38,7 +38,6 @@ export default function PaymentModal({ open, checkout, total, scanPending, onClo
   const retry = failure?.retry === true;
   const invalidTotal = !isCashAmount(total);
   const shortfall = balance !== null && balance < 0;
-  const confirmationLabel = isCash ? 'Konfirmasi pembayaran' : 'Konfirmasi Pembayaran';
 
   return (
     <Modal
@@ -155,23 +154,24 @@ export default function PaymentModal({ open, checkout, total, scanPending, onClo
             message={failure.message}
             description={
               retry &&
-              'Status transaksi belum diketahui. Coba lagi untuk memeriksa pembayaran dengan metode, nominal, dan isi keranjang yang sama.'
+              'Status transaksi belum diketahui. Pilih Konfirmasi untuk memeriksa pembayaran dengan metode, nominal, dan isi keranjang yang sama.'
             }
           />
         )}
         <div className={styles.paymentActions}>
           <Button className={styles.backToCart} size="large" disabled={isPending} onClick={onClose}>
-            Kembali ke keranjang
+            Kembali
           </Button>
           <Button
             type="primary"
             className={styles.payButton}
             size="large"
+            aria-label="Konfirmasi"
             loading={isPending}
             disabled={isPending || scanPending || (!retry && !canPay)}
             onClick={onPay}
           >
-            {isPending ? 'Memproses pembayaran…' : retry ? 'Coba lagi pembayaran' : confirmationLabel}
+            Konfirmasi
           </Button>
         </div>
       </div>

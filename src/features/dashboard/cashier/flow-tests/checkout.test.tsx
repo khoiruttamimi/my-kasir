@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from '@jest/globals';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
-import type { CheckoutRequest } from '@/models/transaction';
+import type { CheckoutRequest, Transaction } from '@/models/transaction';
 import CashierContainer from '../container';
 
 // Rendering the full cashier with Ant Design can exceed Jest's default timeout in jsdom.
@@ -18,6 +18,7 @@ jest.mock('next/navigation', () => ({
 
 const product = { id: '11111111-1111-4111-8111-111111111111', name: 'Kopi', price: 12000, code: '00123', stock: 10 };
 const originalFetch = globalThis.fetch;
+const originalPrint = window.print;
 const response = (data: unknown, status = 200) => ({ ok: status < 400, status, json: async () => data });
 const transaction = {
   id: 'db-transaction',
@@ -29,6 +30,15 @@ const transaction = {
 };
 const success = response(transaction);
 const qrisSuccess = response({ ...transaction, paymentMethod: 'qris', paidAmount: 12000, changeAmount: 0 });
+const savedDetail: Transaction = {
+  ...transaction,
+  paymentMethod: 'cash',
+  subtotal: 12000,
+  createdAt: '2026-11-28T08:00:00.000Z',
+  userId: 'saved-cashier',
+  userName: 'Kasir Tercatat',
+  items: [{ productId: product.id, productName: 'Kopi Tercatat', quantity: 1, price: 12000, subtotal: 12000 }],
+};
 
 beforeAll(() => {
   const getComputedStyle = window.getComputedStyle.bind(window);
@@ -41,13 +51,16 @@ afterAll(() => {
 });
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  window.print = originalPrint;
   jest.useRealTimers();
 });
 
 function setup() {
   const checkout = jest.fn<Promise<ReturnType<typeof response>>, [CheckoutRequest, AbortSignal | null | undefined]>();
+  const detail = jest.fn(async () => response(savedDetail));
   const request = async (input: string, init?: RequestInit) => {
     if (input === '/api/transactions') return checkout(JSON.parse(String(init?.body)), init?.signal);
+    if (input === `/api/transactions/${transaction.id}`) return detail();
     if (input === '/api/products/categories') return response({ data: ['Minuman'] });
     return response({ data: [product], pagination: { page: 1, limit: 10, total: 1, totalPages: 1 } });
   };
@@ -61,14 +74,12 @@ function setup() {
       </QueryClientProvider>
     </App>,
   );
-  return { checkout, invalidate };
+  return { checkout, detail, invalidate };
 }
 
 const catalogProduct = () => screen.findByRole('button', { name: /^Kopi.*00123/ });
 const cartPay = () => screen.getByRole('button', { name: 'Bayar' });
-const pay = () => screen.getByRole('button', { name: 'Konfirmasi pembayaran' });
-const qrisPay = () => screen.getByRole('button', { name: 'Konfirmasi Pembayaran' });
-const retryPayment = () => screen.findByRole('button', { name: 'Coba lagi pembayaran' });
+const pay = () => screen.getByRole('button', { name: 'Konfirmasi' });
 const cashMethod = () => screen.getByRole('radio', { name: 'Tunai' });
 const qrisMethod = () => screen.getByRole('radio', { name: 'QRIS' });
 const tender = () => screen.getByRole('textbox', { name: 'Uang diterima' });
@@ -78,6 +89,15 @@ const increase = () => screen.getByRole('button', { name: 'Tambah jumlah Kopi' }
 async function openPayment(launcher = cartPay(), method = 'Tunai') {
   fireEvent.click(launcher);
   return within(await screen.findByRole('dialog', { name: `Pembayaran ${method}` }));
+}
+
+async function retryPayment() {
+  await screen.findByText(/Status transaksi belum diketahui/);
+  return waitFor(() => {
+    const button = pay();
+    expect(button).toBeEnabled();
+    return button;
+  });
 }
 
 test('Bayar opens a dialog with the total and preserves tender when returning to the cart', async () => {
@@ -118,7 +138,7 @@ test('Bayar opens a dialog with the total and preserves tender when returning to
   expect(tender()).toHaveValue('100.000');
   expect(payment.getByRole('status')).toHaveTextContent(/Kembalian\s*Rp\s*88\.000/);
 
-  fireEvent.click(payment.getByRole('button', { name: 'Kembali ke keranjang' }));
+  fireEvent.click(payment.getByRole('button', { name: 'Kembali' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(screen.getByText('1 item')).toBeInTheDocument();
   await openPayment();
@@ -143,7 +163,7 @@ test('switches payment methods in the same dialog and preserves entered cash', a
   expect(payment.queryByRole('textbox', { name: 'Uang diterima' })).not.toBeInTheDocument();
   expect(payment.queryByRole('button', { name: 'Uang Pas' })).not.toBeInTheDocument();
   expect(payment.queryByText('Kembalian')).not.toBeInTheDocument();
-  expect(qrisPay()).toBeEnabled();
+  expect(pay()).toBeEnabled();
 
   fireEvent.click(cashMethod());
   expect(tender()).toHaveValue('20000');
@@ -151,7 +171,15 @@ test('switches payment methods in the same dialog and preserves entered cash', a
 });
 
 test('blocks repeat submission and cart changes while pending, then clears only after the backend receipt', async () => {
-  const { checkout, invalidate } = setup();
+  const { checkout, detail, invalidate } = setup();
+  const print = jest.fn(() => {
+    const receipt = screen.getByRole('article', { name: 'Struk transaksi' });
+    expect(receipt.parentElement).toHaveClass('printRoot');
+    expect(receipt.parentElement?.parentElement).toBe(document.body);
+    expect(within(receipt).getByText('Kopi Tercatat')).toBeInTheDocument();
+    expect(within(receipt).getByText('Kasir: Kasir Tercatat')).toBeInTheDocument();
+  });
+  window.print = print;
   let finish!: (result: typeof success) => void;
   checkout.mockImplementationOnce(
     () =>
@@ -167,13 +195,13 @@ test('blocks repeat submission and cart changes while pending, then clears only 
   fireEvent.click(payButton);
   fireEvent.click(payButton);
   await waitFor(() => expect(checkout).toHaveBeenCalledTimes(1));
-  await waitFor(() => expect(screen.getByRole('button', { name: /Memproses pembayaran/ })).toBeDisabled());
+  await waitFor(() => expect(pay()).toBeDisabled());
   expect(productButton).toBeDisabled();
   expect(increase()).toBeDisabled();
   expect(screen.getByRole('textbox', { name: 'Jumlah Kopi' })).toBeDisabled();
   expect(tender()).toBeDisabled();
   expect(qrisMethod()).toBeDisabled();
-  expect(payment.getByRole('button', { name: 'Kembali ke keranjang' })).toBeDisabled();
+  expect(payment.getByRole('button', { name: 'Kembali' })).toBeDisabled();
   expect(screen.getByRole('textbox', { name: 'Cari nama atau kode produk' })).toHaveAttribute('readonly');
   expect(screen.getByText('1 item')).toBeInTheDocument();
   expect(checkout.mock.calls[0][0]).toEqual({
@@ -193,7 +221,25 @@ test('blocks repeat submission and cart changes while pending, then clears only 
   expect(screen.getByText('Keranjang masih kosong.')).toBeInTheDocument();
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ['products'] });
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ['transactions'] });
-  fireEvent.click(dialog.getByRole('button', { name: 'Transaksi Baru' }));
+
+  await waitFor(() => expect(dialog.getByRole('button', { name: 'Cetak Struk' })).toBeEnabled());
+  expect(dialog.queryByRole('radio')).not.toBeInTheDocument();
+  const printButton = dialog.getByRole('button', { name: 'Cetak Struk' });
+  const newSaleButton = dialog.getByRole('button', { name: 'Transaksi Baru' });
+  expect(printButton.parentElement).toBe(newSaleButton.parentElement);
+  expect(print).not.toHaveBeenCalled();
+  fireEvent.click(printButton);
+  expect(print).toHaveBeenCalledTimes(1);
+  fireEvent(window, new Event('afterprint'));
+  expect(screen.queryByRole('article', { name: 'Struk transaksi' })).not.toBeInTheDocument();
+  expect(dialog.getByText(transaction.invoiceNumber)).toBeInTheDocument();
+  fireEvent.click(printButton);
+  expect(print).toHaveBeenCalledTimes(2);
+  fireEvent(window, new Event('afterprint'));
+  expect(checkout).toHaveBeenCalledTimes(1);
+  expect(detail).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(newSaleButton);
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   await waitFor(() => expect(screen.getByRole('textbox', { name: 'Cari nama atau kode produk' })).toHaveFocus());
   expect(cartPay()).toBeDisabled();
@@ -210,7 +256,7 @@ test('confirms QRIS once and shows the invoice, payment method, and emphasized t
   await openPayment();
   fireEvent.click(qrisMethod());
 
-  const confirm = qrisPay();
+  const confirm = pay();
   fireEvent.click(confirm);
   fireEvent.click(confirm);
   await waitFor(() => expect(checkout).toHaveBeenCalledTimes(1));
@@ -302,7 +348,7 @@ test.each(['network error', 'server error', 'timeout'])(
       });
       expect(checkout.mock.calls[0][1]?.aborted).toBe(true);
     }
-    expect(await screen.findByRole('button', { name: 'Coba lagi pembayaran' })).toBeEnabled();
+    await retryPayment();
     expect(tender()).toHaveValue('20000');
     expect(tender()).toBeDisabled();
     expect(qrisMethod()).toBeDisabled();
@@ -310,14 +356,14 @@ test.each(['network error', 'server error', 'timeout'])(
     expect(increase()).toBeDisabled();
     expect(screen.getByText('1 item')).toBeInTheDocument();
     if (kind === 'network error') {
-      fireEvent.click(payment.getByRole('button', { name: 'Kembali ke keranjang' }));
+      fireEvent.click(payment.getByRole('button', { name: 'Kembali' }));
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
       expect(increase()).toBeDisabled();
       expect(screen.getByText(/Status pembayaran sebelumnya akan diperiksa/)).toBeInTheDocument();
       await openPayment(screen.getByRole('button', { name: 'Lanjutkan pembayaran' }));
       expect(tender()).toHaveValue('20000');
     }
-    fireEvent.click(screen.getByRole('button', { name: 'Coba lagi pembayaran' }));
+    fireEvent.click(pay());
 
     expect(await screen.findByRole('dialog', { name: 'Pembayaran berhasil' })).toBeInTheDocument();
     expect(checkout).toHaveBeenCalledTimes(2);
@@ -326,7 +372,12 @@ test.each(['network error', 'server error', 'timeout'])(
 );
 
 test('retries QRIS unchanged after a connection loss and retains the lock if the session expires', async () => {
-  const { checkout } = setup();
+  const { checkout, detail } = setup();
+  const print = jest.fn();
+  window.print = print;
+  detail
+    .mockResolvedValueOnce(response({ message: 'Unauthorized' }, 401))
+    .mockResolvedValueOnce(response({ ...savedDetail, paymentMethod: 'qris', paidAmount: 12000, changeAmount: 0 }));
   checkout
     .mockRejectedValueOnce(new TypeError('Failed to fetch'))
     .mockResolvedValueOnce(response({ message: 'Unauthorized' }, 401))
@@ -350,12 +401,12 @@ test('retries QRIS unchanged after a connection loss and retains the lock if the
   fireEvent.click(await catalogProduct());
   const payment = await openPayment();
   fireEvent.click(qrisMethod());
-  fireEvent.click(qrisPay());
+  fireEvent.click(pay());
 
-  expect(await retryPayment()).toBeEnabled();
+  await retryPayment();
   expect(payment.getByText(/metode, nominal, dan isi keranjang yang sama/)).toBeInTheDocument();
   expect(cashMethod()).toBeDisabled();
-  fireEvent.click(payment.getByRole('button', { name: 'Kembali ke keranjang' }));
+  fireEvent.click(payment.getByRole('button', { name: 'Kembali' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(increase()).toBeDisabled();
   await openPayment(screen.getByRole('button', { name: 'Lanjutkan pembayaran' }), 'QRIS');
@@ -371,6 +422,19 @@ test('retries QRIS unchanged after a connection loss and retains the lock if the
   expect(receipt.getByText(/Pembayaran sebelumnya sudah tercatat/)).toBeInTheDocument();
   expect(receipt.getByText('QRIS')).toBeInTheDocument();
   expect(receipt.getByText(transaction.invoiceNumber)).toBeInTheDocument();
+  expect(await receipt.findByText('Gagal memuat data struk.')).toBeInTheDocument();
+  expect(receipt.getByRole('button', { name: 'Transaksi Baru' })).toBeEnabled();
+  const printButton = receipt.getByRole('button', { name: 'Cetak Struk' });
+  expect(printButton).toBeDisabled();
+  fireEvent.click(receipt.getByRole('button', { name: 'Coba lagi' }));
+  await waitFor(() => expect(printButton).toBeEnabled());
+  fireEvent.click(printButton);
+  expect(print).toHaveBeenCalledTimes(1);
+  const printed = within(screen.getByRole('article', { name: 'Struk transaksi' }));
+  expect(printed.getByText('Total dibayar')).toBeInTheDocument();
+  expect(printed.queryByText('Kembalian')).not.toBeInTheDocument();
+  fireEvent(window, new Event('afterprint'));
+  expect(detail).toHaveBeenCalledTimes(2);
   expect(checkout).toHaveBeenCalledTimes(3);
   const requests = checkout.mock.calls.map(([request]) => request);
   expect(requests).toEqual([requests[0], requests[0], requests[0]]);
@@ -394,7 +458,7 @@ test.each(['price', 'stock'] as const)(
     fireEvent.click(await catalogProduct());
     const payment = await openPayment();
     fireEvent.click(qrisMethod());
-    fireEvent.click(qrisPay());
+    fireEvent.click(pay());
     fireEvent.click(await retryPayment());
 
     const failure = await screen.findByText(/Transaksi belum berhasil dicatat/);
@@ -411,7 +475,7 @@ test.each(['price', 'stock'] as const)(
       checkout.mockResolvedValueOnce(
         response({ ...transaction, paymentMethod: 'qris', total: 18000, paidAmount: 18000, changeAmount: 0 }),
       );
-      fireEvent.click(qrisPay());
+      fireEvent.click(pay());
       expect(await screen.findByRole('dialog', { name: 'Pembayaran berhasil' })).toBeInTheDocument();
       const [reconfirmed] = checkout.mock.calls[2];
       expect(reconfirmed.idempotencyKey).not.toBe(checkout.mock.calls[0][0].idempotencyKey);

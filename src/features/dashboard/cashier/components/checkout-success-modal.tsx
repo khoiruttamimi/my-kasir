@@ -1,5 +1,7 @@
 import { CheckCircleFilled } from '@ant-design/icons';
 import { Alert, Button, Modal, Typography } from 'antd';
+import ReceiptPrintAction from '@/components/transaction-receipt/receipt-print-action';
+import { useGetTransaction } from '@/features/dashboard/transactions/hooks/use-transactions';
 import { formatRupiah } from '@/utils/format-money';
 import type { CheckoutResult } from '../api/checkout.api';
 import styles from '../styles.module.scss';
@@ -12,6 +14,7 @@ export default function CheckoutSuccessModal({
   onNewSale: () => void;
 }) {
   const isCash = transaction.paymentMethod === 'cash';
+  const detail = useGetTransaction(transaction.id);
 
   return (
     <Modal
@@ -31,9 +34,16 @@ export default function CheckoutSuccessModal({
         </div>
       }
       footer={
-        <Button className={styles.payButton} type="primary" size="large" block onClick={onNewSale}>
-          Transaksi Baru
-        </Button>
+        <div className={styles.receiptActions}>
+          <ReceiptPrintAction
+            transaction={detail.error ? undefined : detail.data}
+            size="large"
+            loading={detail.isPending}
+          />
+          <Button className={styles.payButton} type="primary" size="large" onClick={onNewSale}>
+            Transaksi Baru
+          </Button>
+        </div>
       }
     >
       {recovered && (
@@ -72,6 +82,18 @@ export default function CheckoutSuccessModal({
           </div>
         )}
       </dl>
+      {detail.error && (
+        <Alert
+          type="error"
+          showIcon
+          message="Gagal memuat data struk."
+          action={
+            <Button size="small" loading={detail.isFetching} onClick={() => detail.refetch()}>
+              Coba lagi
+            </Button>
+          }
+        />
+      )}
     </Modal>
   );
 }

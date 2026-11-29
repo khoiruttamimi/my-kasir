@@ -145,6 +145,21 @@ Pagination/counting runs in PostgreSQL, newest first; items are loaded only for
 transactions on the requested page. Historical reads use snapshots without
 joining active Products.
 
+### Receipt printing
+
+After checkout, use **Cetak Struk** in the payment success dialog. To reprint
+from **Transactions**, select **View** for the invoice and use **Cetak Struk** in
+the detail dialog. Both actions use the stored transaction detail, including the
+original item names, unit prices, and cashier name. Dates are shown in WIB.
+Closing the browser print dialog leaves the transaction available to print again.
+
+The browser layout uses **58 mm** thermal paper with 200 mm pages and a printable
+width of 48 mm. Long receipts continue onto additional pages. For a thermal printer,
+select matching stock and 100% scale in the print dialog and turn off browser
+headers and footers if enabled.
+The printer driver controls the available paper sizes and hardware margins.
+Use **Save as PDF** to check the layout without a thermal printer.
+
 ## Verification
 
 ```sh
