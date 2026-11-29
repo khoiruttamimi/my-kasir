@@ -124,9 +124,20 @@ describeDatabase('cash checkout against disposable PostgreSQL', () => {
     await expect(createTransaction(payload, cashier)).resolves.toEqual(first);
     await expect(createTransaction({ ...payload, paidAmount: 60000 }, cashier)).rejects.toMatchObject({
       status: 409,
-      details: { code: 'IDEMPOTENCY_CONFLICT' },
+      details: {
+        code: 'IDEMPOTENCY_CONFLICT',
+        transaction: {
+          id: first.id,
+          invoiceNumber: first.invoiceNumber,
+          paymentMethod: first.paymentMethod,
+          total: first.total,
+          paidAmount: first.paidAmount,
+          changeAmount: first.changeAmount,
+        },
+      },
     });
     expect(await readStock(productId)).toBe(0);
+    expect(await findReceipts(payload.idempotencyKey)).toHaveLength(1);
   });
 
   test('concurrent checkouts with distinct keys cannot oversell the last unit', async () => {

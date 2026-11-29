@@ -1,9 +1,14 @@
 import { useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { CashCheckoutRequest, Transaction } from '@/models/transaction';
+import type { CashCheckoutRequest } from '@/models/transaction';
 import { ApiError } from '@/utils/api';
 import { formatRupiah } from '@/utils/format-money';
-import { CheckoutTimeout, createCashCheckout, getCheckoutConflict } from '../api/cash-checkout.api';
+import {
+  CheckoutTimeout,
+  createCashCheckout,
+  getCheckoutConflict,
+  type CashCheckoutResult,
+} from '../api/cash-checkout.api';
 import { getCashBalance, getQuickCashOptions, isCashAmount, parseCashAmount } from '../cash-payment';
 import type { useCashierCart } from './use-cashier-cart';
 
@@ -15,8 +20,8 @@ type CheckoutCart = Pick<
 export function useCashCheckout({ lines, grandTotal, clear, updatePrices, updateStocks }: CheckoutCart) {
   const [enteredTender, setEnteredTender] = useState<string | null>(null);
   const [failure, setFailure] = useState<{ message: string; retry: boolean } | null>(null);
-  const [receipt, setReceipt] = useState<Transaction | null>(null);
-  const attempt = useRef<CashCheckoutRequest | null>(null);
+  const [receipt, setReceipt] = useState<CashCheckoutResult | null>(null);
+  const unconfirmedKey = useRef<string | null>(null);
   const inFlight = useRef(false);
   const queryClient = useQueryClient();
   const { mutateAsync, isPending } = useMutation({
@@ -33,7 +38,7 @@ export function useCashCheckout({ lines, grandTotal, clear, updatePrices, update
   const paidAmount = parseCashAmount(tender);
   const balance = getCashBalance(grandTotal, paidAmount);
   const canPay = lines.length > 0 && balance !== null && balance >= 0;
-  const isLocked = () => Boolean(attempt.current || receipt);
+  const isLocked = () => inFlight.current || receipt !== null;
 
   function changeTender(value: string) {
     if (!isLocked()) setEnteredTender(value);
@@ -44,35 +49,31 @@ export function useCashCheckout({ lines, grandTotal, clear, updatePrices, update
   }
 
   async function submit() {
-    if (inFlight.current || receipt) return;
-    const isRetry = attempt.current !== null;
-    if (!attempt.current) {
-      if (!canPay || paidAmount === null) return;
-      // Keep the submitted amount if the server returns a corrected total.
-      setEnteredTender(tender);
-      attempt.current = {
-        idempotencyKey: crypto.randomUUID(),
-        paymentMethod: 'cash',
-        paidAmount,
-        items: lines.map(({ productId, quantity, unitPrice }) => ({ productId, quantity, expectedPrice: unitPrice })),
-      };
-    }
+    if (isLocked() || !canPay || paidAmount === null) return;
+    const previousKey = unconfirmedKey.current;
+    const request: CashCheckoutRequest = {
+      idempotencyKey: previousKey ?? crypto.randomUUID(),
+      paymentMethod: 'cash',
+      paidAmount,
+      items: lines.map(({ productId, quantity, unitPrice }) => ({ productId, quantity, expectedPrice: unitPrice })),
+    };
 
     inFlight.current = true;
+    // Keep the submitted amount if the server returns a corrected total.
+    setEnteredTender(tender);
     setFailure(null);
     try {
-      const transaction = await mutateAsync(attempt.current);
-      setReceipt(transaction);
+      setReceipt(await mutateAsync(request));
       clear();
       setEnteredTender(null);
-      attempt.current = null;
+      unconfirmedKey.current = null;
       void queryClient.invalidateQueries({ queryKey: ['products'] });
       void queryClient.invalidateQueries({ queryKey: ['transactions'] });
     } catch (error) {
       const conflict = getCheckoutConflict(error);
       const nameFor = (id: string) => lines.find((line) => line.productId === id)?.name ?? id;
       let message: string;
-      let retry = false;
+      let retry = previousKey !== null;
 
       switch (conflict?.code) {
         case 'PRICE_CHANGED': {
@@ -95,11 +96,8 @@ export function useCashCheckout({ lines, grandTotal, clear, updatePrices, update
           updateStocks(conflict.productIds.map((productId) => ({ productId, availableStock: 0 })));
           message = `${conflict.productIds.map(nameFor).join(', ')} sudah tidak tersedia. Hapus dari keranjang.`;
           break;
-        case 'IDEMPOTENCY_CONFLICT':
-          message = 'Kunci pembayaran sudah digunakan. Periksa riwayat transaksi sebelum melanjutkan.';
-          break;
         default:
-          if (!isRetry && error instanceof ApiError && [400, 401, 403].includes(error.status)) {
+          if (error instanceof ApiError && [400, 401, 403].includes(error.status)) {
             message =
               error.status === 400
                 ? 'Pembayaran ditolak. Periksa keranjang dan nominal pembayaran.'
@@ -109,11 +107,10 @@ export function useCashCheckout({ lines, grandTotal, clear, updatePrices, update
             if (error instanceof CheckoutTimeout) message = 'Pembayaran melebihi batas waktu.';
             else if (error instanceof TypeError) message = 'Koneksi terputus saat memproses pembayaran.';
             else message = 'Pembayaran belum dapat dikonfirmasi.';
-            message += ' Coba lagi untuk memastikan status pembayaran ini.';
           }
       }
 
-      if (!retry) attempt.current = null;
+      if (retry) unconfirmedKey.current = request.idempotencyKey;
       setFailure({ message, retry });
       if (conflict && conflict.code !== 'IDEMPOTENCY_CONFLICT') {
         void queryClient.invalidateQueries({ queryKey: ['products'] });
@@ -132,7 +129,7 @@ export function useCashCheckout({ lines, grandTotal, clear, updatePrices, update
     isPending,
     isSubmitting: () => inFlight.current,
     isLocked,
-    locked: isPending || Boolean(failure?.retry || receipt),
+    locked: isPending || receipt !== null,
     failure,
     receipt,
     changeTender,

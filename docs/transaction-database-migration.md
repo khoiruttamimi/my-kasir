@@ -112,10 +112,15 @@ request and cashier-scoped key returns that receipt, including after subsequent
 product edits. Changed prices, insufficient stock, unavailable products, and a
 committed key reused with a different request return HTTP 409 with a `message`
 and a `details.code`. Price conflicts include current `price` by product ID.
-Stock conflicts include `availableStock` by product ID.
+Stock conflicts include `availableStock` by product ID. Reusing a committed key
+with revised details includes the original invoice and payment amounts in
+`details.transaction`, scoped to the authenticated cashier.
 
 While the cashier page is open, a timeout, failed connection, or uncertain
-server response keeps the payment and cart locked for a retry with the same key.
+server response lets the cashier edit the cart and cash amount once the request
+ends. A retry uses the same key, so it can save the revised payment only if no
+receipt has been committed. If the original payment already exists, the cashier
+sees that receipt with a notice when the submitted details differ.
 If the page is reloaded or closed before confirmation, check transaction history
 before charging again. The cart and pending request are held in page memory.
 

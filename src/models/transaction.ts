@@ -29,8 +29,13 @@ export type CashCheckoutRequest = {
   items: { productId: string; quantity: number; expectedPrice: number }[];
 };
 
+export type CashCheckoutReceipt = Pick<
+  Transaction,
+  'id' | 'invoiceNumber' | 'paymentMethod' | 'total' | 'paidAmount' | 'changeAmount'
+>;
+
 export type CheckoutConflict =
   | { code: 'PRICE_CHANGED'; products: { productId: string; price: number }[] }
   | { code: 'INSUFFICIENT_STOCK'; products: { productId: string; availableStock: number }[] }
   | { code: 'PRODUCT_UNAVAILABLE'; productIds: string[] }
-  | { code: 'IDEMPOTENCY_CONFLICT' };
+  | { code: 'IDEMPOTENCY_CONFLICT'; transaction: CashCheckoutReceipt };

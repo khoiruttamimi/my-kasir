@@ -116,7 +116,17 @@ export default function CashPaymentModal({
           <span>{shortfall ? 'Kekurangan' : 'Kembalian'}</span>
           <strong>{balance === null ? '—' : formatRupiah(Math.abs(balance))}</strong>
         </div>
-        {failure && <Alert type="error" showIcon message={failure.message} />}
+        {failure && (
+          <Alert
+            type="error"
+            showIcon
+            message={failure.message}
+            description={
+              retry &&
+              'Kamu bisa mengubah nominal atau isi keranjang. Saat dicoba lagi, invoice sebelumnya akan ditampilkan jika pembayaran sudah tercatat.'
+            }
+          />
+        )}
         <div className={styles.paymentActions}>
           <Button className={styles.backToCart} size="large" disabled={isPending} onClick={onClose}>
             Kembali ke keranjang
@@ -126,7 +136,7 @@ export default function CashPaymentModal({
             className={styles.payButton}
             size="large"
             loading={isPending}
-            disabled={isPending || scanPending || (!retry && (!canPay || locked))}
+            disabled={locked || scanPending || !canPay}
             onClick={onPay}
           >
             {isPending ? 'Memproses pembayaran…' : retry ? 'Coba lagi pembayaran' : 'Konfirmasi pembayaran'}

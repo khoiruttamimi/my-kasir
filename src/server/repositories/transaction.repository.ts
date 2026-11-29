@@ -113,8 +113,10 @@ export async function insertTransactionWithItems(
             .limit(1);
           if (previous) {
             if (previous.requestHash !== checkout.requestHash) {
+              const { id, invoiceNumber, paymentMethod, total, paidAmount, changeAmount } = previous;
               throw new ApiError('Checkout key already used with a different request', 409, {
                 code: 'IDEMPOTENCY_CONFLICT',
+                transaction: { id, invoiceNumber, paymentMethod, total, paidAmount, changeAmount },
               } satisfies CheckoutConflict);
             }
             const items = await tx

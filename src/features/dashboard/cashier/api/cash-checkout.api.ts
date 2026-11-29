@@ -1,4 +1,4 @@
-import type { CashCheckoutRequest, CheckoutConflict, Transaction } from '@/models/transaction';
+import type { CashCheckoutReceipt, CashCheckoutRequest, CheckoutConflict } from '@/models/transaction';
 import { ApiError, fetcher } from '@/utils/api';
 import { isCashAmount } from '../cash-payment';
 
@@ -6,7 +6,9 @@ const CHECKOUT_TIMEOUT_MS = 15_000;
 
 export class CheckoutTimeout extends Error {}
 
-export async function createCashCheckout(payload: CashCheckoutRequest): Promise<Transaction> {
+export type CashCheckoutResult = { transaction: CashCheckoutReceipt; recovered: boolean };
+
+export async function createCashCheckout(payload: CashCheckoutRequest): Promise<CashCheckoutResult> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
@@ -19,7 +21,7 @@ export async function createCashCheckout(payload: CashCheckoutRequest): Promise<
 
   try {
     const transaction = await Promise.race([
-      fetcher<Transaction>('/api/transactions', {
+      fetcher<unknown>('/api/transactions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -27,20 +29,14 @@ export async function createCashCheckout(payload: CashCheckoutRequest): Promise<
       }),
       timeout,
     ]);
-    if (
-      !transaction ||
-      typeof transaction.id !== 'string' ||
-      typeof transaction.invoiceNumber !== 'string' ||
-      !transaction.invoiceNumber.trim() ||
-      transaction.paymentMethod !== 'cash' ||
-      !isCashAmount(transaction.total) ||
-      transaction.paidAmount !== payload.paidAmount ||
-      !isCashAmount(transaction.changeAmount) ||
-      transaction.changeAmount !== transaction.paidAmount - transaction.total
-    ) {
+    if (!isCashReceipt(transaction) || transaction.paidAmount !== payload.paidAmount) {
       throw new Error('Invalid checkout response');
     }
-    return transaction;
+    return { transaction, recovered: false };
+  } catch (error) {
+    const conflict = getCheckoutConflict(error);
+    if (conflict?.code !== 'IDEMPOTENCY_CONFLICT') throw error;
+    return { transaction: conflict.transaction, recovered: true };
   } finally {
     clearTimeout(timer);
   }
@@ -50,9 +46,23 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+function isCashReceipt(value: unknown): value is CashCheckoutReceipt {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.invoiceNumber === 'string' &&
+    Boolean(value.invoiceNumber.trim()) &&
+    value.paymentMethod === 'cash' &&
+    isCashAmount(value.total) &&
+    isCashAmount(value.paidAmount) &&
+    isCashAmount(value.changeAmount) &&
+    value.changeAmount === value.paidAmount - value.total
+  );
+}
+
 export function getCheckoutConflict(error: unknown): CheckoutConflict | null {
   if (!(error instanceof ApiError) || error.status !== 409 || !isRecord(error.details)) return null;
-  const { code, products, productIds } = error.details;
+  const { code, products, productIds, transaction } = error.details;
   if (
     code === 'PRICE_CHANGED' &&
     Array.isArray(products) &&
@@ -80,5 +90,5 @@ export function getCheckoutConflict(error: unknown): CheckoutConflict | null {
   ) {
     return { code, productIds };
   }
-  return code === 'IDEMPOTENCY_CONFLICT' ? { code } : null;
+  return code === 'IDEMPOTENCY_CONFLICT' && isCashReceipt(transaction) ? { code, transaction } : null;
 }

@@ -325,6 +325,9 @@ export default function CashierContainer() {
             clearStockLimitWarning();
           }}
         >
+          {checkout.failure?.retry && !paymentOpen && (
+            <Alert type="warning" showIcon message="Status pembayaran sebelumnya akan diperiksa saat kamu coba lagi." />
+          )}
           <Button
             type="primary"
             className={`${styles.payButton} ${styles.openPayment}`}
@@ -357,7 +360,7 @@ export default function CashierContainer() {
       )}
       {checkout.receipt && (
         <CheckoutSuccessModal
-          transaction={checkout.receipt}
+          receipt={checkout.receipt}
           onNewSale={() => {
             checkout.closeReceipt();
             requestAnimationFrame(focusSearch);

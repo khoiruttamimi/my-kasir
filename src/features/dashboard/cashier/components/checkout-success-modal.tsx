@@ -1,14 +1,14 @@
 import { CheckCircleFilled } from '@ant-design/icons';
-import { Button, Modal, Typography } from 'antd';
-import type { Transaction } from '@/models/transaction';
+import { Alert, Button, Modal, Typography } from 'antd';
 import { formatRupiah } from '@/utils/format-money';
+import type { CashCheckoutResult } from '../api/cash-checkout.api';
 import styles from '../styles.module.scss';
 
 export default function CheckoutSuccessModal({
-  transaction,
+  receipt: { transaction, recovered },
   onNewSale,
 }: {
-  transaction: Transaction;
+  receipt: CashCheckoutResult;
   onNewSale: () => void;
 }) {
   return (
@@ -34,6 +34,13 @@ export default function CheckoutSuccessModal({
         </Button>
       }
     >
+      {recovered && (
+        <Alert
+          type="info"
+          showIcon
+          message="Pembayaran sebelumnya sudah tercatat. Invoice ini mengikuti nominal dan keranjang yang saat itu dikonfirmasi."
+        />
+      )}
       <div className={styles.receiptChange}>
         <span>Kembalian</span>
         <Typography.Title level={2}>{formatRupiah(transaction.changeAmount)}</Typography.Title>

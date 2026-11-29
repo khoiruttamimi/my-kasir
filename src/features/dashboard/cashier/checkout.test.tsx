@@ -16,14 +16,15 @@ jest.mock('next/navigation', () => ({
 const product = { id: '11111111-1111-4111-8111-111111111111', name: 'Kopi', price: 12000, code: '00123', stock: 10 };
 const originalFetch = globalThis.fetch;
 const response = (data: unknown, status = 200) => ({ ok: status < 400, status, json: async () => data });
-const success = response({
+const transaction = {
   id: 'db-transaction',
   invoiceNumber: 'INV-20261128-000009',
   paymentMethod: 'cash',
   total: 12000,
   paidAmount: 20000,
   changeAmount: 8000,
-});
+};
+const success = response(transaction);
 
 beforeAll(() => {
   const getComputedStyle = window.getComputedStyle.bind(window);
@@ -229,15 +230,17 @@ test.each(['network error', 'server error', 'timeout'])(
       });
       expect(checkout.mock.calls[0][1]?.aborted).toBe(true);
     }
-    await screen.findByRole('button', { name: 'Coba lagi pembayaran' });
+    expect(await screen.findByRole('button', { name: 'Coba lagi pembayaran' })).toBeEnabled();
     expect(tender()).toHaveValue('20000');
-    expect(tender()).toBeDisabled();
-    expect(increase()).toBeDisabled();
+    expect(tender()).toBeEnabled();
+    expect(payment.getByRole('button', { name: 'Uang Pas' })).toBeEnabled();
+    expect(increase()).toBeEnabled();
     expect(screen.getByText('1 item')).toBeInTheDocument();
     if (kind === 'network error') {
       fireEvent.click(payment.getByRole('button', { name: 'Kembali ke keranjang' }));
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-      expect(increase()).toBeDisabled();
+      expect(increase()).toBeEnabled();
+      expect(screen.getByText(/Status pembayaran sebelumnya akan diperiksa/)).toBeInTheDocument();
       await openPayment(screen.getByRole('button', { name: 'Lanjutkan pembayaran' }));
       expect(tender()).toHaveValue('20000');
     }
@@ -246,5 +249,50 @@ test.each(['network error', 'server error', 'timeout'])(
     expect(await screen.findByRole('dialog', { name: 'Pembayaran berhasil' })).toBeInTheDocument();
     expect(checkout).toHaveBeenCalledTimes(2);
     expect(checkout.mock.calls[1][0]).toEqual(checkout.mock.calls[0][0]);
+  },
+);
+
+test.each([false, true])(
+  'can revise a checkout after a server error (previous receipt exists: %s)',
+  async (recorded) => {
+    const { checkout } = setup();
+    checkout.mockResolvedValueOnce(response({ message: 'Unavailable' }, 500));
+    checkout.mockResolvedValueOnce(
+      recorded
+        ? response({ details: { code: 'IDEMPOTENCY_CONFLICT', transaction } }, 409)
+        : response({ ...transaction, total: 24000, paidAmount: 30000, changeAmount: 6000 }),
+    );
+    fireEvent.click(await catalogProduct());
+    const payment = await openPayment();
+    fillTender('20000');
+    fireEvent.click(pay());
+
+    await screen.findByRole('button', { name: 'Coba lagi pembayaran' });
+    fireEvent.click(payment.getByRole('button', { name: 'Kembali ke keranjang' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    fireEvent.click(increase());
+    await openPayment(screen.getByRole('button', { name: 'Lanjutkan pembayaran' }));
+    const retry = screen.getByRole('button', { name: 'Coba lagi pembayaran' });
+    expect(retry).toBeDisabled();
+    fillTender('30000');
+    expect(retry).toBeEnabled();
+    fireEvent.click(retry);
+
+    const receipt = within(await screen.findByRole('dialog', { name: 'Pembayaran berhasil' }));
+    expect(checkout).toHaveBeenCalledTimes(2);
+    const [first, second] = checkout.mock.calls.map(([request]) => request);
+    expect(second).toEqual({
+      ...first,
+      paidAmount: 30000,
+      items: [{ productId: product.id, quantity: 2, expectedPrice: 12000 }],
+    });
+    expect(receipt.getByText(transaction.invoiceNumber)).toBeInTheDocument();
+    if (recorded) {
+      expect(receipt.getByText(/Pembayaran sebelumnya sudah tercatat/)).toBeInTheDocument();
+      expect(receipt.getByText(/Rp\s*20\.000/)).toBeInTheDocument();
+    } else {
+      expect(receipt.getByText(/Rp\s*30\.000/)).toBeInTheDocument();
+    }
+    expect(screen.getByText('Keranjang masih kosong.')).toBeInTheDocument();
   },
 );
