@@ -49,11 +49,13 @@ Use Node.js 22 or 24, pnpm 10.2.1, and a Neon PostgreSQL development database.
    To load existing accounts into an empty development database, follow the
    [guarded user import](docs/user-database-migration.md#import-existing-accounts-before-switching-traffic).
 
-5. Start the development server and open [http://localhost:3000](http://localhost:3000). The root route opens the cashier workspace after sign-in.
+5. Start the development server and open [http://localhost:3000](http://localhost:3000). The homepage shows the sign-in form and opens the cashier workspace after sign-in.
 
    ```bash
    pnpm dev
    ```
+
+Set `SITE_URL` to the public HTTPS origin in the production environment to set the canonical homepage URL and the Open Graph URL.
 
 ## Checks and build
 
