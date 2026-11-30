@@ -241,9 +241,8 @@ export default function CashierContainer() {
                 )
               }
               onClick={dashboard.toggleFocusMode}
-            >
-              <span className={styles.focusToggleLabel}>{focusLabel}</span>
-            </Button>
+              style={{ width: 40 }}
+            />
           )}
         </div>
       </div>

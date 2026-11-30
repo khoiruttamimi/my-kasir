@@ -110,13 +110,10 @@
   overflow-wrap: anywhere;
 }
 
+.toolbar .focusToggle,
 .toolbar .scanShortcut {
   width: 40px;
   padding: 0;
-}
-
-.toolbar .focusToggle,
-.toolbar .scanShortcut {
   border-color: #77917e;
   background: transparent;
   color: #f7faf7;
@@ -810,20 +807,6 @@
   .toolbar .cartShortcut {
     flex-wrap: wrap;
     column-gap: 5px;
-  }
-}
-
-@container cashier (max-width: 22rem) {
-  .toolbar {
-    grid-template-columns: minmax(0, 1fr) 40px 40px;
-  }
-
-  .toolbar .focusToggle {
-    padding-inline: 0;
-  }
-
-  .focusToggleLabel {
-    display: none;
   }
 }
 

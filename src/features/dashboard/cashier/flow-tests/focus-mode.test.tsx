@@ -117,9 +117,11 @@ test('focus mode preserves the same workspace and restores the prior dashboard s
   expect(cart().getByText(/^Rp\s*24\.000$/, { selector: 'dd strong' })).toBeInTheDocument();
 
   const toggle = screen.getByRole('button', { name: 'Layar penuh' });
+  expect(toggle).not.toHaveTextContent(/\S/);
   toggle.focus();
   await act(async () => fireEvent.click(toggle));
   expect(screen.getByRole('button', { name: 'Keluar layar penuh' })).toBe(toggle);
+  expect(toggle).not.toHaveTextContent(/\S/);
   expect(toggle).toHaveFocus();
   expect(screen.queryByRole('banner', { hidden: true })).not.toBeInTheDocument();
   expect(cashierName).toBeVisible();
