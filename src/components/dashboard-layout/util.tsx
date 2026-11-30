@@ -7,25 +7,25 @@ export const getMenus = (isHaveAccess: (role: UserRole) => boolean) => {
       key: '/dashboard/cashier',
       icon: <ShopOutlined />,
       label: 'Kasir',
-      roles: ['admin', 'cashier'],
+      roles: ['admin', 'cashier', 'guest'],
     },
     {
       key: '/dashboard/products',
       icon: <ShoppingOutlined />,
       label: 'Products',
-      roles: ['admin', 'cashier'],
+      roles: ['admin', 'cashier', 'guest'],
     },
     {
       key: '/dashboard/transactions',
       icon: <ShoppingCartOutlined />,
       label: 'Transactions',
-      roles: ['admin', 'cashier'],
+      roles: ['admin', 'cashier', 'guest'],
     },
     {
       key: '/dashboard/users',
       icon: <TeamOutlined />,
       label: 'Users',
-      roles: ['admin'],
+      roles: ['admin', 'guest'],
     },
   ];
 

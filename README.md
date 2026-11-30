@@ -13,7 +13,7 @@ and reviewing transaction history.
   and browser printing on 58 mm thermal paper. Select **Cetak Struk** in the payment success dialog
   or open the invoice via **Transactions → View** to reprint. Receipts show transaction times in WIB.
 - **Product and user management** with manual or generated product codes, stock updates, and admin-only
-  user management.
+  account changes. Guests can view the user list and open account forms with saving disabled.
 
 QRIS displays a static code. The cashier checks that the payment has arrived and that the amount is correct
 before confirming the sale. The bundled image is for demonstration only.

@@ -31,7 +31,7 @@ export const users = pgTable(
       .on(sql`lower(${table.email})`)
       .where(sql`${table.deletedAt} is null`),
     index('users_created_at_idx').on(table.createdAt),
-    check('users_role_check', sql`${table.role} in ('admin', 'cashier')`),
+    check('users_role_check', sql`${table.role} in ('admin', 'cashier', 'guest')`),
   ],
 );
 

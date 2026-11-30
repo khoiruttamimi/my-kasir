@@ -8,15 +8,21 @@ import { useQueryParams } from '@/hooks/use-query-params';
 import ModalUserForm from './components/modal-user-form';
 import { useState } from 'react';
 import { DeleteFilled, EditFilled } from '@ant-design/icons';
-import { UserResponse } from '@/models/user';
+import type { UserResponse, UserRole } from '@/models/user';
 import { useSession } from 'next-auth/react';
-import { useRoleChecking } from '@/hooks/use-auth';
+
+const roleTags: Record<UserRole, { label: string; color: string }> = {
+  admin: { label: 'Admin', color: 'blue' },
+  cashier: { label: 'Cashier', color: 'green' },
+  guest: { label: 'Guest', color: 'default' },
+};
 
 export default function UsersContainer() {
   const { modal, notification } = App.useApp();
-  const isHaveAccess = useRoleChecking();
-  const { status } = useSession();
-  const isAdmin = isHaveAccess('admin');
+  const { data: session, status } = useSession();
+  const role = status === 'authenticated' ? session.user.role : undefined;
+  const isAdmin = role === 'admin';
+  const canViewUsers = isAdmin || role === 'guest';
 
   const { getParam, setParams } = useQueryParams();
   const pageParam = Number(getParam('page') ?? 1);
@@ -24,7 +30,7 @@ export default function UsersContainer() {
   const page = Number.isSafeInteger(pageParam) && pageParam > 0 ? pageParam : 1;
   const limit = Number.isSafeInteger(limitParam) && limitParam > 0 ? limitParam : 10;
   const search = getParam('search') ?? '';
-  const { data, isFetching, error, refetch } = useGetUsers({ page, limit, search }, isAdmin);
+  const { data, isFetching, error, refetch } = useGetUsers({ page, limit, search }, canViewUsers);
   const [isModalFormOpen, setIsModalFormOpen] = useState(false);
   const [userSelected, setUserSelected] = useState<UserResponse>();
   const deleteMutation = useDeleteUser();
@@ -59,7 +65,7 @@ export default function UsersContainer() {
   };
 
   if (status === 'loading') return <Table loading columns={[]} dataSource={[]} />;
-  if (!isAdmin) return <Result status="403" title="403" subTitle="Only admins can manage users." />;
+  if (!canViewUsers) return <Result status="403" title="403" subTitle="Only admins and guests can view users." />;
 
   return (
     <div>
@@ -74,7 +80,7 @@ export default function UsersContainer() {
           style={{ width: 300 }}
           onSearch={(val) => setParams({ search: val, page: 1 })}
         />
-        <Button disabled={!isHaveAccess('admin')} type="primary" onClick={() => setIsModalFormOpen(true)}>
+        <Button type="primary" onClick={() => setIsModalFormOpen(true)}>
           Add user
         </Button>
       </Flex>
@@ -98,9 +104,7 @@ export default function UsersContainer() {
           {
             title: 'Role',
             dataIndex: 'role',
-            render: (role) => (
-              <Tag color={role === 'admin' ? 'blue' : 'green'}>{role === 'admin' ? 'Admin' : 'Cashier'}</Tag>
-            ),
+            render: (role: UserRole) => <Tag color={roleTags[role].color}>{roleTags[role].label}</Tag>,
           },
           {
             title: 'Action',
@@ -108,7 +112,6 @@ export default function UsersContainer() {
             render: (_, row) => (
               <Space>
                 <Button
-                  disabled={!isHaveAccess('admin')}
                   shape="circle"
                   color="primary"
                   variant="outlined"
@@ -117,7 +120,7 @@ export default function UsersContainer() {
                   onClick={() => handleEdit(row)}
                 />
                 <Button
-                  disabled={!isHaveAccess('admin')}
+                  disabled={!isAdmin}
                   shape="circle"
                   danger
                   aria-label={`Delete ${row.name}`}
@@ -136,7 +139,7 @@ export default function UsersContainer() {
         total={data?.pagination?.total || 0}
         onChange={(nextPage, nextLimit) => setParams({ page: nextLimit !== limit ? 1 : nextPage, limit: nextLimit })}
       />
-      <ModalUserForm open={isModalFormOpen} user={userSelected} onClose={handleCloseModal} />
+      <ModalUserForm open={isModalFormOpen} user={userSelected} canSave={isAdmin} onClose={handleCloseModal} />
     </div>
   );
 }

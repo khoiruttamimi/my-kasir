@@ -5,9 +5,9 @@ import { useEffect } from 'react';
 import { useCreateUser, useUpdateUser } from '../hooks/use-users';
 
 type UserFormValues = { name: string; email: string; role: UserRole; password?: string };
-type ModalUserFormProps = { open: boolean; onClose: () => void; user?: UserResponse };
+type ModalUserFormProps = { open: boolean; onClose: () => void; user?: UserResponse; canSave: boolean };
 
-export default function ModalUserForm({ open, onClose, user }: ModalUserFormProps) {
+export default function ModalUserForm({ open, onClose, user, canSave }: ModalUserFormProps) {
   const [form] = Form.useForm<UserFormValues>();
   const { message } = App.useApp();
   const createMutation = useCreateUser();
@@ -28,6 +28,7 @@ export default function ModalUserForm({ open, onClose, user }: ModalUserFormProp
   };
 
   const handleSubmit = async (values: UserFormValues) => {
+    if (!canSave) return;
     const payload = { name: values.name.trim(), email: values.email.trim(), role: values.role };
     try {
       if (user) {
@@ -56,6 +57,7 @@ export default function ModalUserForm({ open, onClose, user }: ModalUserFormProp
       title={user ? 'Edit User' : 'Add New User'}
       maskClosable={false}
       onOk={() => form.submit()}
+      okButtonProps={{ disabled: !canSave }}
       confirmLoading={isPending}
       cancelButtonProps={{ disabled: isPending }}
       closable={!isPending}
@@ -80,6 +82,7 @@ export default function ModalUserForm({ open, onClose, user }: ModalUserFormProp
             options={[
               { label: 'Admin', value: 'admin' },
               { label: 'Cashier', value: 'cashier' },
+              { label: 'Guest', value: 'guest' },
             ]}
           />
         </FormItem>

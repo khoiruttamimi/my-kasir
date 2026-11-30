@@ -76,8 +76,8 @@ function validatePayload(payload: unknown, partial = false): Partial<Omit<User, 
         result.password = value;
         break;
       case 'role':
-        if (value !== 'admin' && value !== 'cashier') {
-          throw new ApiError('Role must be admin or cashier', 400);
+        if (value !== 'admin' && value !== 'cashier' && value !== 'guest') {
+          throw new ApiError('Role must be admin, cashier, or guest', 400);
         }
         result.role = value;
         break;

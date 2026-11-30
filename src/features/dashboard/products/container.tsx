@@ -9,12 +9,10 @@ import ModalProductForm from './components/modal-product-form';
 import { useState } from 'react';
 import { DeleteFilled, EditFilled } from '@ant-design/icons';
 import { Product } from '@/models/product';
-import { useRoleChecking } from '@/hooks/use-auth';
 import { formatRupiah } from '@/utils/format-money';
 
 export default function ProductsContainer() {
   const { modal, notification } = App.useApp();
-  const isHaveAccess = useRoleChecking();
 
   const { getParam, setParams } = useQueryParams();
   const page = Math.max(Number(getParam('page')) || 1, 1);
@@ -64,7 +62,7 @@ export default function ProductsContainer() {
           style={{ width: 300 }}
           onSearch={(val) => setParams({ search: val, page: 1 })}
         />
-        <Button disabled={!isHaveAccess('admin')} type="primary" onClick={() => setIsModalFormOpen(true)}>
+        <Button type="primary" onClick={() => setIsModalFormOpen(true)}>
           Add product
         </Button>
       </Flex>
@@ -86,20 +84,13 @@ export default function ProductsContainer() {
             render: (_, row) => (
               <Space>
                 <Button
-                  disabled={!isHaveAccess('admin')}
                   shape="circle"
                   color="primary"
                   variant="outlined"
                   icon={<EditFilled />}
                   onClick={() => handleEdit(row)}
                 />
-                <Button
-                  disabled={!isHaveAccess('admin')}
-                  shape="circle"
-                  danger
-                  icon={<DeleteFilled />}
-                  onClick={() => handleDelete(row)}
-                />
+                <Button shape="circle" danger icon={<DeleteFilled />} onClick={() => handleDelete(row)} />
               </Space>
             ),
           },

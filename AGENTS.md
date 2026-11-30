@@ -57,8 +57,9 @@ and governance. This file provides practical repository guidance; preserve the e
   or bound SQL parameters; never interpolate untrusted values into SQL text.
 - Preserve soft deletes, active-only reads, constraints, and historical snapshots. Transaction
   creation keeps locked Product snapshots, atomic header/items, server-calculated integer totals,
-  session-derived cashier identity, and database-generated invoices. Do not add stock changes,
-  taxes, discounts, or a User foreign key as incidental cleanup.
+  session-derived cashier identity, database-generated invoices, and atomic stock deductions.
+  Preserve stock validation and checkout idempotency. Do not introduce additional stock
+  behavior, taxes, discounts, or a User foreign key as incidental cleanup.
 - Add reviewed migrations without rewriting applied migrations. Before data work, read
   `docs/transaction-database-migration.md`, `docs/user-database-migration.md`, and
   `docs/development-transaction-seed.md` as applicable. Migration, import, and seed execution
@@ -77,12 +78,20 @@ Run from the repository root using pnpm (declared version: 10.2.1).
 | Production build        | `pnpm build`             |
 | Serve built application | `pnpm start`             |
 
-Run `pnpm test` for all tests. The `.test.ts`/`.test.tsx` suites use Jest with `next/jest`, TypeScript transpilation,
-and mocked repositories; they do not verify live Neon, route authorization, or browser behavior.
-Run relevant tests for changed service behavior and add focused regression cases. Use type/lint
-checks for application changes and build for routing, bundling, server/client, or production-config
-changes. Document database/manual checks and any verification limits separately. Report existing
-failures rather than disabling checks. Documentation-only edits need consistency/scope checks.
+The `.test.ts`/`.test.tsx` suites use Jest with `next/jest`, TypeScript transpilation, and mocked repositories. They do not verify live Neon, route authorization, or browser behavior.
+
+Apply verification proportionally to the scope and risk of the changes:
+
+- For styling, layout, and text-only changes, skip automated tests, type checking, lint, and production build unless necessary. Perform focused visual checks when available.
+- For UI component and application logic changes, run relevant tests and targeted lint checks. Run type checking when TypeScript contracts or logic are affected.
+- For service and API changes, run relevant tests and add focused regression cases when appropriate.
+- Run the full test suite (`pnpm test`) for critical or cross-cutting changes, including checkout, payment, authentication, and database schema changes.
+- Run the production build only when necessary to verify routing, bundling, server/client boundaries, or production configuration changes.
+- Run full validation before production releases or when explicitly requested.
+- Do not automatically run all verification commands after every change.
+- Documentation-only edits require consistency and scope checks only.
+
+Document database/manual checks and any verification limits separately. Report existing failures rather than disabling checks. Clearly report which verification commands were run and which were skipped.
 
 ## Scope of changes
 

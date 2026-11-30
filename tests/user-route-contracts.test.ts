@@ -77,6 +77,40 @@ test('all User endpoints reject anonymous and cashier sessions before repository
   }
 });
 
+test('admins can create guest accounts and guests can read Users while all User mutations are forbidden', async () => {
+  const h = setup();
+  const account = { name: 'Guest', email: 'guest@example.com', role: 'guest' };
+  const guest = { id, ...account };
+  const created = await h.collection.POST(
+    jsonRequest(url, 'POST', { ...account, password: payload.password }),
+    undefined,
+  );
+  expect(created.status).toBe(201);
+  expect(await created.json()).toStrictEqual(guest);
+
+  h.auth.setRole('guest');
+  const context = { params: Promise.resolve({ id }) };
+  const list = await h.collection.GET(new NextRequest(url), undefined);
+  expect(list.status).toBe(200);
+  expect(await list.json()).toStrictEqual({ data: [guest], pagination: { page: 1, limit: 10, search: '' } });
+  const detail = await h.item.GET(new NextRequest(url), context);
+  expect(detail.status).toBe(200);
+  expect(await detail.json()).toStrictEqual(guest);
+
+  const callsBeforeMutations = h.calls;
+  const responses = await Promise.all([
+    h.collection.POST(jsonRequest(url, 'POST', payload), undefined),
+    h.item.PUT(jsonRequest(url, 'PUT', { role: 'admin' }), context),
+    h.item.PATCH(jsonRequest(url, 'PATCH', { name: 'Changed' }), context),
+    h.item.DELETE(new NextRequest(url, { method: 'DELETE' }), context),
+  ]);
+  for (const response of responses) {
+    expect(response.status).toBe(403);
+    expect(await response.json()).toStrictEqual({ message: 'Forbidden' });
+  }
+  expect(h.calls).toBe(callsBeforeMutations);
+});
+
 test('User routes preserve public projections, list parameters, update envelopes, and deleted-user 404s', async () => {
   const h = setup();
   const created = await h.collection.POST(jsonRequest(url, 'POST', payload), undefined);
@@ -115,7 +149,7 @@ test('User routes translate malformed JSON, validation, pagination and email con
   expect(await malformed.json()).toStrictEqual({ message: 'Request body must be valid JSON' });
   const invalid = await h.collection.POST(jsonRequest(url, 'POST', { ...payload, role: 'owner' }), undefined);
   expect(invalid.status).toBe(400);
-  expect(await invalid.json()).toStrictEqual({ message: 'Role must be admin or cashier' });
+  expect(await invalid.json()).toStrictEqual({ message: 'Role must be admin, cashier, or guest' });
   const pagination = await h.collection.GET(new NextRequest(url + '?page=0'), undefined);
   expect(pagination.status).toBe(400);
   expect(h.calls).toBe(0);

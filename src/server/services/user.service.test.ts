@@ -95,9 +95,11 @@ test('partial updates preserve passwords unless supplied', async () => {
   await service.updateUser(id, { name: ' New ' });
   expect(stored!.name).toBe('New');
   expect(stored!.password!).toBe(oldHash);
-  const result = await service.updateUser(id, { password: 'new-password' });
+  const result = await service.updateUser(id, { password: 'new-password', role: 'guest' });
   expect(await bcrypt.compare('new-password', stored!.password!)).toBe(true);
-  expect('password' in result!).toBe(false);
+  const guest = { id, name: 'New', email: 'cashier@example.com', role: 'guest' };
+  expect(result).toStrictEqual(guest);
+  expect(await service.login('cashier@example.com', 'new-password')).toStrictEqual(guest);
 });
 
 test('validates payloads and rejects invalid IDs without UUID database errors', async () => {

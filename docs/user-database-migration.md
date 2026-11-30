@@ -23,6 +23,18 @@ Search keeps literal, trimmed, case-insensitive substring matching of name or
 email. PostgreSQL handles count, limit, and offset. Lists sort by creation time
 ascending to retain the former insertion order, with ID as a stable tie-breaker.
 
+## Guest accounts
+
+Apply `drizzle/0008_guest_user_role.sql` through `pnpm db:migrate` before creating
+guest accounts. The migration allows `guest` in the existing role constraint
+while retaining `admin` and `cashier`.
+
+Admins can assign Guest when creating or editing a user. After signing in, a
+guest can use Kasir, Products, and Transactions and view the Users list and
+details. Guests can open the Add User and Edit User forms with confirmation
+disabled. Delete is disabled. The Users API permits guest reads and reserves
+create, update, and delete for admins.
+
 ## Import existing accounts before switching traffic
 
 The migration creates an empty table. Application User/login code no longer

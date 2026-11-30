@@ -39,8 +39,8 @@ server nor client automatically retries that save.
 
 Existing Product routes retain session authentication and envelopes: create/detail/delete return
 raw Product, update returns `{ data: Product }`, and list retains its pagination envelope. Read
-Products include `code: string | null`. Current management UI permissions are unchanged; no new
-server role policy or code search was added.
+Products include `code: string | null`. Signed-in admins, cashiers, and guests can view, add, edit, and
+delete products from the Products dashboard.
 
 POST `/api/products/generate-code` has no parameters and returns `{ code: string }` with no-store.
 Authentication and handled failures also carry no-store. Generation mutation does not invalidate

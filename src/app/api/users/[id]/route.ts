@@ -13,7 +13,7 @@ export const GET = withAuth<Context>(
     const user = await getUserById(id);
     return user ? NextResponse.json(user) : notFound();
   },
-  { roles: ['admin'] },
+  { roles: ['admin', 'guest'] },
 );
 
 export const PUT = withAuth<Context>(

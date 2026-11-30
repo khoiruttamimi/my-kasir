@@ -88,8 +88,8 @@ test('Transaction endpoints reject anonymous sessions before repository access',
   expect(h.calls).toBe(0);
 });
 
-test('Transaction routes allow cashier/admin sessions and preserve snapshots, server totals and session identity', async () => {
-  for (const role of ['cashier', 'admin'] as const) {
+test('Transaction routes allow cashier, admin, and guest sessions with the same checkout behavior', async () => {
+  for (const role of ['cashier', 'admin', 'guest'] as const) {
     const h = setup();
     h.auth.setRole(role);
     const created = await h.collection.POST(jsonRequest(url, 'POST', payload), undefined);

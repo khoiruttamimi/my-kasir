@@ -14,7 +14,7 @@ export const GET = withAuth(
       });
       return NextResponse.json(users);
     }),
-  { roles: ['admin'] },
+  { roles: ['admin', 'guest'] },
 );
 
 export const POST = withAuth(
