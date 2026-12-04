@@ -5,6 +5,7 @@ import { Quicksand } from 'next/font/google';
 import { AntdRegistry } from '@ant-design/nextjs-registry';
 import { App, ConfigProvider } from 'antd';
 import QueryProvider from '@/providers/query-provider';
+import { Analytics } from '@vercel/analytics/next';
 
 const quickSand = Quicksand({ subsets: ['latin'] });
 
@@ -46,6 +47,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             </App>
           </ConfigProvider>
         </AntdRegistry>
+        <Analytics />
       </body>
     </html>
   );
